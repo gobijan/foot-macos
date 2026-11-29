@@ -451,6 +451,9 @@ def test_remote(footd, tmp):
                 'while [ "$1" != -- ]; do shift; done\n'
                 'case $2 in\n'
                 'testhost) exec "$TEST_FOOTD" --bridge --socket="$TEST_REMOTE" --log-to-stderr ;;\n'
+                # (What's sent there is kept)
+                'spyhost) tee "$TEST_LOGIN/sent" |\n'
+                '    "$TEST_FOOTD" --bridge --socket="$TEST_REMOTE" --log-to-stderr ;;\n'
                 'newhost)\n'
                 '    d=$TEST_NEWHOST\n'
                 '    case $3 in\n'
@@ -760,6 +763,24 @@ def test_remote(footd, tmp):
         win.read_eof()
         if b'has: ' + alone + b'\r' not in win.output:
             raise Failure(f'remote: the program\'s descriptors, not {alone!r}: {win.output!r}')
+
+        # What's this machine's isn't sent there: the window's environment
+        # (it may have secrets), its directory, configuration file and shell
+        script = 'echo "spied r=${REMOTE_MARK:-} w=${WINDOW_MARK:-}"'
+        win, _ = create(c, 107, 9, ['/bin/sh', '-c', script], cwd=login, host='spyhost')
+        win.read_eof()
+        if b'spied r=there w=\r' not in win.output:
+            raise Failure(f'remote: the environment there: {win.output!r}')
+        with open(os.path.join(login, 'sent'), 'rb') as f:
+            sent = f.read()
+        if b'spied r=' not in sent:
+            raise Failure(f'remote: what was sent there: {sent!r}')
+        for name, kept in (('environment', b'WINDOW_MARK=here'), ('directory', login.encode()),
+                           ('configuration file', CONFIG.encode()),
+                           # (Before login-shell and the scrollback: not the command's)
+                           ('shell', string('/bin/sh') + u8(0) + u32(1000))):
+            if kept in sent:
+                raise Failure(f'remote: the window\'s {name} was sent there: {sent!r}')
 
         # Without sessions and windows, both footds exit (the remote one: its bridge gone)
         watcher.send(WATCH, u8(0))

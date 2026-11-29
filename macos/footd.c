@@ -3316,20 +3316,26 @@ handle_create(struct client *c, struct session_reader *r)
     else if (session_find(id) != NULL || remote_session_find(id) != NULL)
         send_failed(c, id, token, "already exists");
     else if (host != NULL && host[0] != '\0') {
-        /* On another machine: there, it's created as here (but for the host) */
+        /*
+         * On another machine: there, it's created as here (but for the
+         * host). What's this machine's isn't sent: the directory, the
+         * configuration file, the shell and the environment are that
+         * machine's there (its bridge's, footd-bridge.c), and this
+         * environment may have what's for nobody else (tokens, keys).
+         */
         struct session_msg msg = {0};
         session_msg_begin(&msg, SESSION_MSG_CREATE);
         session_msg_u64(&msg, id);
         session_msg_u64(&msg, token);
         session_msg_size(&msg, &size);
-        session_msg_str(&msg, cwd);
-        session_msg_str(&msg, conf_path);
+        session_msg_str(&msg, NULL);
+        session_msg_str(&msg, NULL);
         session_msg_str(&msg, term_env);
-        session_msg_str(&msg, shell);
+        session_msg_str(&msg, NULL);
         session_msg_u8(&msg, login_shell);
         session_msg_u32(&msg, scrollback);
         session_msg_strv(&msg, (const char *const *)argv);
-        session_msg_strv(&msg, (const char *const *)envp);
+        session_msg_strv(&msg, NULL);
 
         struct remote_session *rs = xmalloc(sizeof(*rs));
         *rs = (struct remote_session){
