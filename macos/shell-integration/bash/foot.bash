@@ -90,7 +90,9 @@ if [[ $- == *i* && -t 1 && -z ${_foot_integration-} ]]; then
     if [[ $(builtin declare -p PROMPT_COMMAND 2>/dev/null) == 'declare -a'* ]]; then
         PROMPT_COMMAND=(_foot_prompt "${PROMPT_COMMAND[@]}" _foot_prompt_mark)
     else
-        PROMPT_COMMAND="_foot_prompt${PROMPT_COMMAND:+; $PROMPT_COMMAND}; _foot_prompt_mark"
+        # (On lines of their own: after one that ends with ";", another
+        # ";" would be a syntax error, at every prompt)
+        PROMPT_COMMAND=_foot_prompt${PROMPT_COMMAND:+$'\n'$PROMPT_COMMAND}$'\n'_foot_prompt_mark
     fi
 
     # The start of a command's output: bash 4.4's PS0. The subscript is

@@ -297,7 +297,8 @@ def test_shell_integration(footd, tmp):
     with open(os.path.join(home, '.zshrc'), 'w') as f:
         f.write('STARTUP=$STARTUP-zshrc\nPS1="zsh> "\n')
     with open(os.path.join(home, '.bashrc'), 'w') as f:
-        f.write('STARTUP=bashrc\nPS1="bash> "\n')
+        # (A PROMPT_COMMAND that ends with ";", as many do)
+        f.write('STARTUP=bashrc\nPS1="bash> "\nPROMPT_COMMAND="PROMPTED=yes;"\n')
 
     # footd writes the scripts below its HOME
     proc = subprocess.Popen([footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'],
@@ -372,8 +373,9 @@ def test_shell_integration(footd, tmp):
         bash = shutil.which('bash', path=search)
         if bash is not None and not (sys.platform == 'darwin' and os.path.realpath(bash) == '/bin/bash'):
             run(102, bash,
-                'echo "<$STARTUP|$ENV|${FOOT_BASH_ENV-none}${FOOT_BASH_INJECT-}|$(shopt -po posix)>"',
-                '<bashrc|/nonexistent/env|none|set +o posix>',
+                'echo "<$STARTUP|$ENV|${FOOT_BASH_ENV-none}${FOOT_BASH_INJECT-}|$(shopt -po posix)|'
+                '$PROMPTED>"',
+                '<bashrc|/nonexistent/env|none|set +o posix|yes>',
                 # (Not KILL: Homebrew's bash 5.3 stays at its prompt after a SIGHUP)
                 leave=b'exit\r')
             tested.append('bash')
