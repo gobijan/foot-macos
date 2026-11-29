@@ -78,14 +78,16 @@ if ! git merge --no-edit -m "Merge upstream foot $(git describe --tags --always 
     git diff --name-only --diff-filter=U | sed 's/^/  /'
     echo
     echo "When resolved: git add <files> && git commit, then re-run with --no-build"
-    echo "skipped, or build and test (ninja -C build && meson test -C build config)."
+    echo "skipped, or build and test (make test)."
     exit 1
 fi
 
 if [ "$build" = yes ]; then
     [ -d build ] || meson setup build --native-file macos/native.ini
     ninja -C build
-    meson test -C build config --print-errorlogs
+    # sessions and footd: what upstream changed in the terminal's state,
+    # and in what footd's terminals call (macos/UPSTREAM.md)
+    meson test -C build config sessions footd --print-errorlogs
 fi
 
 echo

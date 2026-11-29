@@ -61,7 +61,7 @@ jobs:
           brew install meson ninja bison
           meson setup build --native-file macos/native.ini --buildtype=release
           ninja -C build
-          meson test -C build config --print-errorlogs
+          meson test -C build config sessions footd --print-errorlogs
 
       - name: Open pull request
         if: steps.merge.outputs.clean == 'yes' && steps.build.outcome == 'success'
