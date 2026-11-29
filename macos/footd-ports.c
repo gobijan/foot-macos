@@ -436,12 +436,13 @@ by_owner_and_port(const void *_a, const void *_b)
 static void
 find_ports(struct found *found)
 {
-    int size = proc_listallpids(NULL, 0);
-    if (size <= 0)
+    /* How many there are (not the bytes their PIDs take) */
+    const int running = proc_listallpids(NULL, 0);
+    if (running <= 0)
         return;
 
     /* (Some may start meanwhile) */
-    size += 64 * sizeof(pid_t);
+    const int size = (running + 64) * sizeof(pid_t);
     pid_t *pids = xmalloc(size);
     const int count = proc_listallpids(pids, size);
 
