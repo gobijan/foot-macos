@@ -680,6 +680,18 @@ listen_on(const char *path)
     if (fd < 0)
         return -1;
 
+    /*
+     * footd gets a copy (as its descriptor 3), not this one too: its
+     * sessions' programs would have it, and one that outlives footd
+     * would keep the socket open, with nobody to accept on it: whoever
+     * connects then waits forever.
+     */
+    if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+        LOG_ERRNO("%s: failed to configure the socket", path);
+        close(fd);
+        return -1;
+    }
+
     /* Only for the user (the folder is too) */
     const mode_t umask_before = umask(0077);
     const bool ok = bind(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0 &&

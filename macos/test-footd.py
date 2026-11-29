@@ -750,6 +750,17 @@ def test_remote(footd, tmp):
         win.close()
         c.send(KILL, u64(106) + u64(8))
 
+        # What runs there has its terminal (and the folder it lists), and nothing
+        # of footd's: with its socket, a program that outlives footd would
+        # keep others from ever connecting again
+        script = 'for f in /dev/fd/*; do printf "%s " "${f##*/}"; done'
+        alone = subprocess.run(['/bin/sh', '-c', script], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, check=True).stdout
+        win, _ = create(c, 108, 10, ['/bin/sh', '-c', f'echo "has: $({script})"'], host='testhost')
+        win.read_eof()
+        if b'has: ' + alone + b'\r' not in win.output:
+            raise Failure(f'remote: the program\'s descriptors, not {alone!r}: {win.output!r}')
+
         # Without sessions and windows, both footds exit (the remote one: its bridge gone)
         watcher.send(WATCH, u8(0))
         watcher.close()

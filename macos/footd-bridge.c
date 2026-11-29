@@ -105,6 +105,10 @@ spawn_footd(int listen_fd, const char *socket_path, void *data)
     posix_spawn_file_actions_adddup2(&actions, 1, 2);
     posix_spawn_file_actions_adddup2(&actions, listen_fd, 3);
 
+    /* (It's close-on-exec: as 3 already, it wouldn't be copied, and may stay so) */
+    if (listen_fd == 3)
+        fcntl(listen_fd, F_SETFD, 0);
+
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
     posix_spawnattr_setflags(
