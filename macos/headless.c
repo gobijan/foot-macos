@@ -178,7 +178,8 @@ headless_term_new(const struct config *conf, const char *cwd,
 
     struct terminal *term = term_init(
         conf, headless.fdm, headless.reaper, headless.wayl, "foot", cwd, NULL,
-        dummy_slave, argc, argv, envp, shutdown_cb, shutdown_data);
+        dummy_slave, argc, argv, envp, 1, (const char *const[]){"foot"},
+        shutdown_cb, shutdown_data);
 
     free(dummy_slave);
 

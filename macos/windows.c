@@ -115,9 +115,14 @@ new_terminal(struct new_window_context *ctx, const char *cwd,
 
     conf->hold_at_exit = conf->hold_at_exit || hold;
 
+    /* spawn-terminal's foot: with this one's configuration file */
+    const char *const foot_argv[] = {"foot", "--config", conf->conf_path};
+    const int foot_argc = conf->conf_path != NULL ? 3 : 1;
+
     /* The terminal destroys itself when done; then we free its config */
     if (term_init(conf, ctx->fdm, ctx->reaper, ctx->wayl, "foot", cwd, NULL,
-                  NULL, argc, argv, envp, &window_config_free, conf) == NULL)
+                  NULL, argc, argv, envp, foot_argc, foot_argv,
+                  &window_config_free, conf) == NULL)
     {
         window_config_free(conf, 0);
         return false;

@@ -1194,7 +1194,8 @@ struct terminal *
 term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
           struct wayland *wayl, const char *foot_exe, const char *cwd,
           const char *token, const char *pty_path,
-          int argc, char *const *argv, const char *const *envp,
+          int slave_argc, char *const *slave_argv, const char *const *slave_envp,
+          int foot_argc, const char *const *foot_argv,
           void (*shutdown_cb)(void *data, int exit_code), void *shutdown_data)
 {
     int ptmx = -1;
@@ -1216,7 +1217,8 @@ term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
 #if defined(__APPLE__)
     /* A persistent session's: footd's PTY, as a socket (macos/session.h) */
     struct session_link *session = pty_path == NULL
-        ? session_link_new(fdm, conf, cwd, argc, argv, envp, &pty_path) : NULL;
+        ? session_link_new(
+            fdm, conf, cwd, slave_argc, slave_argv, slave_envp, &pty_path) : NULL;
 #endif
     ptmx = pty_path ? open(pty_path, PTY_OPEN_FLAGS) : posix_openpt(PTY_OPEN_FLAGS);
     if (ptmx < 0) {
@@ -1458,7 +1460,12 @@ term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
         .ime_enabled = true,
 #endif
         .active_notifications = tll_init(),
+        .argc = foot_argc,
+        .argv = xcalloc(foot_argc, sizeof(char *)),
     };
+
+    for (int i = 0; i < foot_argc; i++)
+        term->argv[i] = xstrdup(foot_argv[i]);
 
 #if defined(__APPLE__)
     term->session = session;
@@ -1493,8 +1500,8 @@ term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
 
         /* Start the slave/client */
         term->slave = slave_spawn(
-            term->ptmx, argc, term->cwd, argv, envp, &conf->env_vars,
-            conf->term, conf->shell, conf->login_shell,
+            term->ptmx, slave_argc, term->cwd, slave_argv, slave_envp,
+            &conf->env_vars, conf->term, conf->shell, conf->login_shell,
             &conf->notifications);
 
         /* The client has opened the slave (or failed) */
@@ -2026,6 +2033,10 @@ term_destroy(struct terminal *term)
     free(term->cwd);
     free(term->mouse_user_cursor);
     free(term->color_stack.stack);
+
+    for (int i = 0; i < term->argc; i++)
+        free(term->argv[i]);
+    free(term->argv);
 
     int ret = EXIT_SUCCESS;
 
@@ -3894,15 +3905,13 @@ term_bell(struct terminal *term)
 bool
 term_spawn_new(const struct terminal *term)
 {
-    char *argv[4];
-    int argc = 0;
+    xassert(term->argc > 0);
+    char *argv[term->argc + 1];
 
-    argv[argc++] = term->foot_exe;
-    if (term->conf->conf_path != NULL) {
-        argv[argc++] = "--config";
-        argv[argc++] = term->conf->conf_path;
-    }
-    argv[argc] = NULL;
+    argv[0] = term->foot_exe;
+    for (int i = 1; i < term->argc; i++)
+        argv[i] = term->argv[i];
+    argv[term->argc] = NULL;
 
     return spawn(
         term->reaper, term->cwd, argv,

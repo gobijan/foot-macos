@@ -664,9 +664,13 @@ wayl_quake(struct wayland *wayl, struct fdm *fdm, struct reaper *reaper,
     /* Sessions: the last foot's quake terminal's, if it's still there */
     sessions_attach_next(session_layout_take_quake_session(), false);
 
+    /* spawn-terminal's foot: with this one's configuration file */
+    const char *const foot_argv[] = {"foot", "--config", new_conf->conf_path};
+    const int foot_argc = new_conf->conf_path != NULL ? 3 : 1;
+
     quake.term = term_init(
         new_conf, fdm, reaper, wayl, "foot", cwd, NULL, NULL, argc, argv,
-        envp, &term_shutdown_handler, new_conf);
+        envp, foot_argc, foot_argv, &term_shutdown_handler, new_conf);
     sessions_attach_next(0, false);
 
     if (quake.term == NULL) {
