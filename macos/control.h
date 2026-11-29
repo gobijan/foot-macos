@@ -6,6 +6,14 @@
  * its own ($FOOT_CONTROL_SOCKET, or in its Application Support folder;
  * the user's processes only), unless macos-remote-control=no.
  *
+ * It's on by default, as the sockets of tmux, WezTerm and Rex are, and
+ * unlike kitty's: programs reach that through the terminal itself,
+ * those on other machines too. Nothing in a terminal reaches this
+ * socket; only the user's own processes on this Mac do (its mode, and
+ * the peer's user ID), which have ssh-agent's socket and the shell's
+ * startup files as well. A secret in the terminals' environment
+ * wouldn't keep them out: they can read that too.
+ *
  * A connection is one request and its reply, in the session protocol's
  * framing (session-protocol.h). The client (control-client.c) is part
  * of foot's binary, so that there's nothing else to install; the
