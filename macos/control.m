@@ -634,6 +634,41 @@ client_close(struct client *c)
     free(c);
 }
 
+/* The client's request ('args' nil: it wasn't one) is run, and answered; that's it */
+static void
+client_serve(struct client *c, NSMutableArray<NSString *> *args, NSData *data)
+{
+    const int fd = c->conn.fd;
+
+    @autoreleasepool {
+        const struct reply reply = args != nil ? execute(args, data) : failed(@"not a request");
+
+        /*
+         * The answer is written at once: the client reads it. Not
+         * forever, if it doesn't (the scrollback may be more than the
+         * socket's buffer takes)
+         */
+        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO,
+                   &(struct timeval){.tv_sec = 2}, sizeof(struct timeval));
+
+        struct session_msg msg = {0};
+        session_msg_begin(&msg, CONTROL_MSG_REPLY);
+        session_msg_i32(&msg, reply.status);
+        session_msg_blob(&msg, reply.output.bytes, reply.output.length);
+        session_msg_str(&msg, reply.error.UTF8String);
+        session_conn_send(&c->conn, &msg, -1);
+        session_msg_free(&msg);
+    }
+
+    /* (The FDM has it no more: fdm_client()) */
+    session_conn_close(&c->conn);
+    free(c);
+
+    /* What the command changed is drawn */
+    app_run_hooks();
+}
+
 static bool
 fdm_client(struct fdm *fdm, int fd, int events, void *data)
 {
@@ -655,38 +690,27 @@ fdm_client(struct fdm *fdm, int fd, int events, void *data)
     size_t len;
     const void *bytes = session_read_blob(&r, &len);
 
-    @autoreleasepool {
-        struct reply reply = failed(@"not a request");
-        if (type == CONTROL_MSG_REQUEST && r.ok && argv != NULL) {
-            NSMutableArray<NSString *> *args = [NSMutableArray array];
-            for (char **arg = argv; *arg != NULL; arg++)
-                [args addObject:string(*arg)];
-            reply = execute(args, [NSData dataWithBytes:bytes length:len]);
-        }
-
-        /*
-         * The answer is written at once: the client reads it. Not
-         * forever, if it doesn't (the scrollback may be more than the
-         * socket's buffer takes)
-         */
-        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO,
-                   &(struct timeval){.tv_sec = 2}, sizeof(struct timeval));
-
-        struct session_msg msg = {0};
-        session_msg_begin(&msg, CONTROL_MSG_REPLY);
-        session_msg_i32(&msg, reply.status);
-        session_msg_blob(&msg, reply.output.bytes, reply.output.length);
-        session_msg_str(&msg, reply.error.UTF8String);
-        session_conn_send(&c->conn, &msg, -1);
-        session_msg_free(&msg);
+    NSMutableArray<NSString *> *args = nil;
+    if (type == CONTROL_MSG_REQUEST && r.ok && argv != NULL) {
+        args = [NSMutableArray array];
+        for (char **arg = argv; *arg != NULL; arg++)
+            [args addObject:string(*arg)];
     }
-
+    NSData *input = [NSData dataWithBytes:bytes length:len];
     session_strv_free(argv);
-    client_close(c);
 
-    /* What the command changed is drawn */
-    app_run_hooks();
+    /*
+     * Run once we're back in the run loop, not here: a command may ask
+     * (run, with a menu item that shows an alert: that has an event loop
+     * of its own), and the FDM, which called us, can't be dispatched
+     * from within itself: the terminals' output would end foot. The
+     * client waits for its answer; nothing else is read from it.
+     */
+    fdm_del_no_close(fdm, fd);
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+        client_serve(c, args, input);
+    });
+    CFRunLoopWakeUp(CFRunLoopGetMain());
     return true;
 }
 

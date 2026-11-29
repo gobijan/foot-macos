@@ -119,7 +119,9 @@ class Tests:
         foot = subprocess.Popen(
             [self.foot, f'--config={config}', '--window-size-chars=100x30', 'sh', '-c', script],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, env=env)
+            text=True,
+            # (The driver: for the alert that a command shows)
+            env=dict(env, DYLD_INSERT_LIBRARIES=self.driver, FOOT_SMOKE_DIR=tmp))
 
         def at(*args, expect=0):
             return run(self.foot, '@', *args, expect=expect, env=env)
@@ -252,6 +254,45 @@ class Tests:
 
             for args in (['run', 'no such command'], ['get-text', '--id=99'], ['dance']):
                 at(*args, expect=1)
+
+            # A command that asks (an alert, with an event loop of its
+            # own): the terminals' output is read meanwhile, other commands
+            # are run, and this one is answered once the alert is closed
+            def modal():
+                path = os.path.join(tmp, 'modal')
+                if os.path.exists(path):
+                    os.unlink(path)
+                perform('modal')
+                wait('the driver', lambda: os.path.exists(path))
+                with open(path) as f:
+                    return json.load(f)
+
+            def perform(action):
+                with open(os.path.join(tmp, 'action.tmp'), 'w') as f:
+                    f.write(action)
+                os.rename(os.path.join(tmp, 'action.tmp'), os.path.join(tmp, 'action'))
+                wait(f'{action}: not performed',
+                     lambda: not os.path.exists(os.path.join(tmp, 'action')))
+
+            with open(config, 'a') as f:
+                f.write('no-such-option=yes\n')
+            asked = []
+            asking = threading.Thread(
+                target=lambda: asked.append(at('run', 'Reload Configuration')))
+            asking.start()
+            try:
+                wait('the alert', lambda: any(
+                    text.startswith('The configuration has') for text in modal().get('texts', [])))
+                at('send-text', f'--id={second["id"]}', 'echo "while it $((2 * 21))"\\r')
+                wait('output during the alert', lambda: 'while it 42' in at(
+                    'get-text', f'--id={second["id"]}'))
+                if asked:
+                    raise Failure('run: answered before the alert was closed')
+            finally:
+                perform('modalButton OK')
+                asking.join(TIMEOUT)
+            if asking.is_alive() or asked != ['']:
+                raise Failure(f'run, with an alert: {asked}')
         finally:
             foot.terminate()
             out = foot.communicate()[0]

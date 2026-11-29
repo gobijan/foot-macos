@@ -26,7 +26,9 @@
  * the last one's. "sheet" writes the window's sheet to
  * $FOOT_SMOKE_DIR/sheet: its "texts" and its "buttons" titles (none:
  * an empty object); "sheetText TEXT" fills in its text field, and
- * "sheetButton TITLE" presses a button.
+ * "sheetButton TITLE" presses a button. "modal" and "modalButton TITLE"
+ * are that for the application's modal window (an alert that isn't a
+ * sheet), in $FOOT_SMOKE_DIR/modal.
  */
 
 #import <AppKit/AppKit.h>
@@ -108,6 +110,38 @@ sheet(NSWindow *window, NSString *action)
     }
 
     fprintf(stderr, "smoke-driver: %s: not with this sheet\n", action.UTF8String);
+}
+
+/* An alert that isn't a window's sheet: the application's modal window */
+static void
+modal(NSString *action)
+{
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    NSMutableArray<NSButton *> *buttons = [NSMutableArray array];
+    NSTextField *field = nil;
+
+    NSWindow *window = NSApp.modalWindow;
+    if (window != nil)
+        sheet_parts(window.contentView, texts, buttons, &field);
+
+    if ([action isEqualToString:@"modal"]) {
+        NSMutableArray<NSString *> *titles = [NSMutableArray array];
+        for (NSButton *button in buttons)
+            [titles addObject:button.title];
+        write_json(@"modal", window != nil ? @{@"texts": texts, @"buttons": titles} : @{});
+        return;
+    }
+
+    if ([action hasPrefix:@"modalButton "]) {
+        for (NSButton *button in buttons) {
+            if ([button.title isEqualToString:[action substringFromIndex:12]]) {
+                [button performClick:nil];
+                return;
+            }
+        }
+    }
+
+    fprintf(stderr, "smoke-driver: %s: not with this modal window\n", action.UTF8String);
 }
 
 static NSEvent *
@@ -271,6 +305,11 @@ poll_action(void)
 
     if ([action hasPrefix:@"sheet"]) {
         sheet(splits.window, action);
+        return;
+    }
+
+    if ([action hasPrefix:@"modal"]) {
+        modal(action);
         return;
     }
 

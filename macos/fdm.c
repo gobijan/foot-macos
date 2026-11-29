@@ -579,9 +579,17 @@ dispatch(struct fdm *fdm, const struct kevent *events, int count)
 static int
 fdm_wait_and_dispatch(struct fdm *fdm, const struct timespec *timeout)
 {
-    xassert(!fdm->is_polling && "nested calls to fdm_poll() not allowed");
+    /*
+     * (Not an xassert() first, as upstream's has: without assertions,
+     * that's a promise to the compiler that this can't happen, and the
+     * check may be dropped. Then an event loop inside a handler, e.g. an
+     * alert's, would free what the outer round still uses.)
+     */
     if (fdm->is_polling) {
         LOG_ERR("nested calls to fdm_poll() not allowed");
+#if !defined(NDEBUG)
+        abort();
+#endif
         return -1;
     }
 
