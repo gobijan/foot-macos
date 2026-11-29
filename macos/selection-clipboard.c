@@ -14,6 +14,7 @@
 #define LOG_MODULE "selection"
 #define LOG_ENABLE_DBG 0
 #include "log.h"
+#include "debug.h"
 
 #include "macros.h"
 #include "terminal.h"
@@ -156,9 +157,26 @@ decode_one_uri(struct clipboard_receive *ctx, char *uri, size_t len)
     ctx->add_space = true;
 
     if (streq(scheme, "file") && hostname_is_localhost(host)) {
+        /*
+         * The path was decoded after the text's control characters were
+         * taken out: those it had encoded (%1B, %0A) would be typed as
+         * they are, e.g. the end of a bracketed paste, and Return
+         */
+        size_t kept = 0;
+        for (const char *c = path; *c != '\0'; c++) {
+            if ((unsigned char)*c >= ' ' && *c != '\x7f')
+                path[kept++] = *c;
+        }
+        path[kept] = '\0';
+
         if (ctx->quote_paths)
             ctx->cb("'", 1, ctx->user);
 
+        /*
+         * Within quotes, a quote ends them; a backslash doesn't change
+         * that (upstream's does this, and the rest of a file's name is
+         * the shell's to run): they end, a quote follows, they begin again
+         */
         char *path_remaining = path;
         for (char *next_quote = strchr(path_remaining, '\'');
              next_quote != NULL;
@@ -166,7 +184,10 @@ decode_one_uri(struct clipboard_receive *ctx, char *uri, size_t len)
                  next_quote = strchr(path_remaining, '\''))
         {
             ctx->cb(path_remaining, next_quote - path_remaining, ctx->user);
-            ctx->cb("\\'", 2, ctx->user);
+            if (ctx->quote_paths)
+                ctx->cb("'\\''", 4, ctx->user);
+            else
+                ctx->cb("\\'", 2, ctx->user);
         }
         ctx->cb(path_remaining, strlen(path_remaining), ctx->user);
 
@@ -179,6 +200,33 @@ decode_one_uri(struct clipboard_receive *ctx, char *uri, size_t len)
     free(host);
     free(path);
     return true;
+}
+
+static void
+unittest_receive(char *data, size_t size, void *user)
+{
+    strncat(user, data, size);
+}
+
+UNITTEST
+{
+    /*
+     * A file's name, dropped at a shell's prompt: its quote doesn't end
+     * the quotes for what follows it, and nothing of it is typed as a
+     * control character (the end of a bracketed paste, Return)
+     */
+    char typed[128] = "";
+    struct clipboard_receive ctx = {
+        .quote_paths = true, .cb = &unittest_receive, .user = typed};
+    char uri[] = "file:///tmp/it's;%20touch%20x%1B[201~%0A%7F";
+    xassert(decode_one_uri(&ctx, uri, strlen(uri)));
+    xassert(streq(typed, "'/tmp/it'\\''s; touch x[201~'"));
+
+    /* The next one, after a space; without a quote, it's as it is */
+    char plain[] = "file:///tmp/a%20b";
+    typed[0] = '\0';
+    xassert(decode_one_uri(&ctx, plain, strlen(plain)));
+    xassert(streq(typed, " '/tmp/a b'"));
 }
 
 static void

@@ -51,6 +51,10 @@ Upstream files are changed as little as possible, in one of four ways:
      `wayl_*()` functions need a macOS implementation.
    - `selection.c`, `selection.h`: the Wayland clipboard, primary
      selection and drag-and-drop code. macOS: `macos/selection-clipboard.c`.
+     What receives text there is upstream's, copied: its changes are to
+     be mirrored. But for a dropped file's name (`decode_one_uri()`):
+     upstream's quoting ends at a quote in the name, and control
+     characters the URL had encoded are typed; not there.
 
    footd on Linux (`FOOT_HEADLESS`) takes the macOS side of these (it
    has no window either), and of `slave.c`'s (below).
