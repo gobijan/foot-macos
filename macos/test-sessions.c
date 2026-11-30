@@ -1080,6 +1080,36 @@ dump(int cols, int rows, const char *escaped)
     free_term(b);
 }
 
+/*
+ * What scrolled is noted for a window to draw from; here, there's none
+ * to draw (and to forget it): it isn't kept, for a session that scrolls
+ * up and down for days
+ */
+static void
+test_scroll_damage(void)
+{
+    struct terminal *term = new_term(80, 24);
+
+    /* Up, down, and a part of the screen; then the same in the other screen */
+    static const char scrolled[] = "line\r\n\033[S\033[T\033[2;10r\033[S\033[r";
+    static const char other[] = "\033[?1049h";
+
+    for (int screen = 0; screen < 2; screen++) {
+        for (int i = 0; i < 1000; i++)
+            feed(term, scrolled, strlen(scrolled));
+        feed(term, other, strlen(other));
+    }
+
+    const size_t kept =
+        tll_length(term->normal.scroll_damage) + tll_length(term->alt.scroll_damage);
+    tests++;
+    if (kept > 0) {
+        fprintf(stderr, "FAIL: scroll damage: %zu kept\n", kept);
+        failures++;
+    }
+    free_term(term);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -1207,6 +1237,8 @@ main(int argc, char *argv[])
          "\033[1;17H\033[4:3mUUUU\033[0m\033[1;15H\033[3@\033[2;1H");
     test("cut off wide characters, reflowed",
          "\033[?7l\033[1;999H\xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd\r\n\033[999G\xe6\x97\xa5\033[?7h\r\nend");
+
+    test_scroll_damage();
 
     fuzz(0, argc == 2 ? atoi(argv[1]) : 2000);
 

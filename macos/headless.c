@@ -218,8 +218,18 @@ headless_term_new(const struct config *conf, const char *cwd,
 void
 headless_term_feed(struct terminal *term, const void *data, size_t len)
 {
-    if (len > 0)
-        vt_from_slave(term, data, len);
+    if (len == 0)
+        return;
+
+    vt_from_slave(term, data, len);
+
+    /*
+     * What scrolled is noted for the renderer, which forgets it with
+     * each frame. There's none here: forgotten now, or it's kept for as
+     * long as the session runs (a note for each change of direction)
+     */
+    tll_free(term->normal.scroll_damage);
+    tll_free(term->alt.scroll_damage);
 }
 
 void
