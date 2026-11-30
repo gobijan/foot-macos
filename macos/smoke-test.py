@@ -255,6 +255,79 @@ class Tests:
             for args in (['run', 'no such command'], ['get-text', '--id=99'], ['dance']):
                 at(*args, expect=1)
 
+            # Called in a terminal, a command is for that one, whatever has the
+            # focus: the one with its controlling terminal; without one (a
+            # program that runs others in a session of their own), the one it
+            # descends from. In the background, what it opens (a split, a tab,
+            # a menu's command) leaves the focus where it is
+            go = os.path.join(tmp, 'go')
+            me = f'"{self.foot}" @'
+            detached = (f'"{sys.executable}" -c "import os, sys; os.setsid(); '
+                        f'os.execv(sys.argv[1], sys.argv[1:])" "{self.foot}" @')
+            caller = int(at(
+                'launch', '--type=split', '--keep-focus', '--title=caller', 'sh', '-c',
+                f'cd "{tmp}"; while [ ! -e go ]; do sleep 0.1; done; '
+                f'{me} ls > self.json; {detached} ls --self > detached.json; '
+                f'{me} ls --focused > focused.json; {me} set-title mine; '
+                f'{me} send-text "typed here\\r"; {me} get-text > text; '
+                f'{me} launch --type=split --title=child sh -c "echo a child; sleep 100" > child; '
+                f'{me} launch --type=tab --title=tab sh -c "echo a tab; sleep 100" > tab; '
+                f'{me} run Split Down; {me} commands > commands; '
+                f'touch done; sleep 100'))
+
+            def focused():
+                return [t['id'] for t in json.loads(at('ls')) if t['focused']]
+
+            def read(name):
+                with open(os.path.join(tmp, name)) as f:
+                    return f.read()
+
+            # (--keep-focus: the one that was split still has it)
+            if focused() != [second['id']] or any(t['self'] for t in json.loads(at('ls'))):
+                raise Failure(f'launch --keep-focus, from outside: {at("ls")}')
+            open(go, 'w').close()
+            wait('the commands called in a terminal', lambda: os.path.exists(
+                os.path.join(tmp, 'done')))
+
+            listed = {t['id']: t for t in json.loads(read('self.json'))}
+            if [i for i, t in listed.items() if t['self']] != [caller] or \
+                    [i for i, t in listed.items() if t['focused']] != [second['id']]:
+                raise Failure(f'ls, in a terminal: {listed}')
+            if [t['id'] for t in json.loads(read('detached.json'))] != [caller]:
+                raise Failure(f'ls --self, without a controlling terminal: {read("detached.json")}')
+            if [t['id'] for t in json.loads(read('focused.json'))] != [second['id']]:
+                raise Failure(f'ls --focused, in a terminal: {read("focused.json")}')
+
+            now = {t['id']: t for t in json.loads(at('ls'))}
+            child, tab = int(read('child')), int(read('tab'))
+            if now[caller]['title'] != 'mine' or 'mine' in (now[second['id']]['title'],) or \
+                    'typed here' not in read('text') or \
+                    'typed here' in at('get-text', f'--id={second["id"]}'):
+                raise Failure(f'set-title, send-text and get-text, in a terminal: {now}, '
+                              f'{read("text")!r}')
+            if now[child]['window'] != now[caller]['window'] or \
+                    now[tab]['window'] == now[caller]['window'] or len(now) != 5 or \
+                    'Split Right\t' not in read('commands'):
+                raise Failure(f'launch and run, in a terminal: {now}, {read("commands")!r}')
+            wait('the tab that isn\'t selected', lambda: 'a tab' in at('get-text', f'--id={tab}'))
+            if focused() != [second['id']]:
+                raise Failure(f'commands in the background took the focus: {at("ls")}')
+
+            # In the focused terminal, what it opens has the focus, as from the menus
+            at('send-text', f'--id={second["id"]}',
+               f'{me} launch --type=split --title=front sh -c "sleep 100"\\r')
+            wait('a split of the focused terminal', lambda: [
+                t['title'] for t in json.loads(at('ls')) if t['focused']] == ['front'])
+
+            for other in [t['id'] for t in json.loads(at('ls')) if t['id'] != second['id']]:
+                at('close', '--force', f'--id={other}')
+            wait('the close', lambda: [t['id'] for t in json.loads(at('ls'))] == [second['id']])
+
+            # --self: only in a terminal; an ID is a number, and nothing else
+            for args in (['ls', '--self'], ['get-text', f'--id={second["id"]}x'],
+                         ['get-text', f'--id={2 ** 32 + second["id"]}']):
+                at(*args, expect=1)
+
             # A command that asks (an alert, with an event loop of its
             # own): the terminals' output is read meanwhile, other commands
             # are run, and this one is answered once the alert is closed
@@ -1188,10 +1261,12 @@ class Tests:
                 raise Failure(f'size: {t.size(a)}')
 
             # foot @ launch: a session too, with the caller's directory and
-            # environment; gone with its command
+            # environment; gone with its command. foot @ in it is for that
+            # terminal (its program is footd's, not foot's)
             launched = os.path.join(t.tmp, 'launched')
             subprocess.run(
                 [self.foot, '@', 'launch', '--type=split', 'sh', '-c',
+                 f'"{self.foot}" @ ls --self > {launched}.self; '
                  f'echo "$FOOT_TEST_VAR in $PWD" > {launched}.tmp; mv {launched}.tmp {launched}'],
                 cwd='/usr', env=dict(t.env, FOOT_TEST_VAR='a value'), check=True, timeout=TIMEOUT,
                 stdout=subprocess.DEVNULL)
@@ -1199,6 +1274,10 @@ class Tests:
             with open(launched) as f:
                 if f.read() != 'a value in /usr\n':
                     raise Failure('launch: not with the caller\'s directory and environment')
+            with open(launched + '.self') as f:
+                listed = f.read()
+            if [(e['self'], 'session' in e) for e in json.loads(listed or '[]')] != [(True, True)]:
+                raise Failure(f'foot @ ls --self, in a session: {listed!r}')
             t.wait('the launched session\'s end', lambda: len(t.sessions()) == 1, foot)
 
             t.perform('splitRight:')

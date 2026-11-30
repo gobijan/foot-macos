@@ -165,6 +165,16 @@ void login_init(void);
 NSWindow *app_new_tab_parent(void);
 
 /*
+ * The terminals created while this is set keep the focus where it is
+ * (app_new_keeps_focus(): wayl_win_init() asks): a split isn't the
+ * focused pane, a tab isn't selected, and a window is behind the one in
+ * front. For what a program opens that isn't where the user is
+ * (macos/control.m).
+ */
+void app_keep_focus(bool keep);
+bool app_new_keeps_focus(void);
+
+/*
  * A new terminal, in 'cwd' (NULL: the home directory): in a window of
  * its own, or a tab of 'tab_parent', or a split of 'split_parent' (in
  * 'dir'). Returns it, or NULL.
@@ -266,12 +276,13 @@ void window_set_fixed_title(struct wl_window *win, const char *title);
  * i.e. 'near's directory and foot's environment). A window of its own,
  * or a tab of 'near's window, or a split of 'near' (in 'dir'); tabs and
  * splits run where 'near' does (another machine: without 'cwd' and
- * 'envp', which are this one's). Returns it, or NULL.
+ * 'envp', which are this one's). With 'keep_focus', the focus stays
+ * where it is (app_keep_focus()). Returns it, or NULL.
  */
 enum launch_type { LAUNCH_WINDOW, LAUNCH_TAB, LAUNCH_SPLIT };
 struct terminal *app_launch(struct terminal *near, enum launch_type type, enum split_dir dir,
                             const char *cwd, int argc, char *const *argv,
-                            const char *const *envp, bool hold);
+                            const char *const *envp, bool hold, bool keep_focus);
 
 /*
  * 'path' in a pager, in a new window (wayl_set_pager_handler()); the

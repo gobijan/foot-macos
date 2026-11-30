@@ -71,6 +71,7 @@ static struct {
     NSWindow *tab_parent;
     struct wl_window *split_parent;
     enum split_dir split_dir;
+    bool keep_focus;       /* app_keep_focus() */
 
     bool (*run_script)(void *data, const char *path);
     void *run_script_data;
@@ -500,6 +501,18 @@ app_new_tab_parent(void)
     return app.tab_parent;
 }
 
+void
+app_keep_focus(bool keep)
+{
+    app.keep_focus = keep;
+}
+
+bool
+app_new_keeps_focus(void)
+{
+    return app.keep_focus;
+}
+
 struct terminal *
 app_new_terminal(const char *cwd, NSWindow *tab_parent,
                  struct wl_window *split_parent, enum split_dir dir)
@@ -590,7 +603,8 @@ menus_host(void)
 
 struct terminal *
 app_launch(struct terminal *near, enum launch_type type, enum split_dir dir,
-           const char *cwd, int argc, char *const *argv, const char *const *envp, bool hold)
+           const char *cwd, int argc, char *const *argv, const char *const *envp, bool hold,
+           bool keep_focus)
 {
     if (app.launch == NULL || (near == NULL && type != LAUNCH_WINDOW))
         return NULL;
@@ -620,7 +634,9 @@ app_launch(struct terminal *near, enum launch_type type, enum split_dir dir,
     app.tab_parent = type == LAUNCH_TAB ? nswindow : nil;
     app.split_parent = type == LAUNCH_SPLIT ? win : NULL;
     app.split_dir = dir;
+    app.keep_focus = keep_focus;
     const bool ok = app.launch(app.launch_data, cwd, argc, argv, envp, hold);
+    app.keep_focus = false;
     app.tab_parent = nil;
     app.split_parent = NULL;
     sessions_create_next_on(NULL);

@@ -330,6 +330,9 @@ struct wl_window {
     /* For foot @ (macos/control.m): the pane's ID; 0: none yet */
     uint32_t control_id;
 
+    /* Shown without taking the focus (app_keep_focus(), when it was created) */
+    bool keep_focus;
+
     /* Since when the shell's command runs (wayl_command_executed()) */
     bool command_running;
     struct timespec command_started;

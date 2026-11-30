@@ -54,6 +54,9 @@ binary) asks the running application (`macos/control.m`, a socket of
 its own; tests: `FOOT_CONTROL_SOCKET=<path>`). Its `commands` and `run`
 are the command palette's (`macos/palette.m`): the menus' items. A new
 menu item is in the palette and scriptable; nothing is listed twice.
+A command is for the terminal it's called in (the caller's process, by
+its controlling terminal or its ancestors), else the focused one; a
+caller that isn't in the focused terminal never takes the focus.
 
 Settings: foot > Settings (`macos/settings.m`) has options of foot.ini
 to choose from. foot.ini stays what's true: the menu is built from the

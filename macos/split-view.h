@@ -58,6 +58,13 @@
 /* Makes 'win' the focused pane (and shows it, if another one is zoomed) */
 - (void)focusPane:(struct wl_window *)win;
 
+/*
+ * As above, but for a moment: a zoomed pane stays zoomed. For what's
+ * done for 'win' as the focused pane, before the one that was has the
+ * focus again (the same way).
+ */
+- (void)lendFocusToPane:(struct wl_window *)win;
+
 /* FootView: it became the window's first responder */
 - (void)paneBecameFirstResponder:(struct wl_window *)win;
 

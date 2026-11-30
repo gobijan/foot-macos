@@ -489,18 +489,20 @@ is sent while the windows are idle.
 
 `foot @ COMMAND` controls the running foot from a script, as `kitty @`
 does kitty: it lists the terminals, types into them, reads what they
-show, starts programs in new ones, and runs what the menus have.
+show, starts programs in new ones, and runs what the menus have. In a
+terminal, a command is for that terminal: a program (a script, an
+agent) works where it runs, whatever you look at meanwhile.
 
 ```sh
 foot @ ls                             # the terminals, as JSON
-foot @ send-text 'make test\r'        # typed into the focused one (\r: Return)
+foot @ send-text 'make test\r'        # typed into this terminal (\r: Return)
 foot @ send-text --id=3 --stdin < f   # into that one, from stdin, as it is
 foot @ get-text --scrollback          # what it shows; all of it
 foot @ get-text --command-output      # what the last command printed
 foot @ focus --id=3                   # to the front
 foot @ set-title --id=3 build         # its title, whatever runs in it
 foot @ set-title --id=3               # the programs' title again
-foot @ launch --type=split nvim       # a program, in a split of the focused one
+foot @ launch --type=split nvim       # a program, in a split of this one
 foot @ launch --type=tab --cwd=/tmp   # the shell, in a tab
 foot @ send-text --match=program:^less$ q     # to all that run less
 foot @ get-text --match=title:build   # of the one with such a title
@@ -525,10 +527,21 @@ foot @ focus --id=$editor
 
 * A terminal is a window, a tab or a split. `ls` has each one's `id`
   (it keeps it while it's open), `window`, `title`, `cwd`, `columns`
-  and `rows`, whether it's the `focused` one, and its `session` (and
-  `host`, on another machine), and the `program` that runs in it (its
-  foreground process; on this machine). Without `--id`, a command is
-  for the focused terminal: the frontmost window's.
+  and `rows`, whether it's the `focused` one, or the one `foot @` was
+  called in (`self`), and its `session` (and `host`, on another
+  machine), and the `program` that runs in it (its foreground process;
+  on this machine).
+* Without `--id`, a command is for the terminal it's called in. Called
+  elsewhere (a script with a hot key of its own, or in tmux, which has
+  terminals of its own), it's for the focused terminal: the frontmost
+  window's. `--focused` is that one in a terminal too; `--self` is
+  never another one than the caller's (an error, elsewhere).
+* A program that isn't in the focused terminal doesn't take the
+  keyboard from you: a split it opens isn't focused, a tab not
+  selected, a window behind yours (so with `launch`, and what it `run`s
+  of the menus). `foot @ focus` is how it gets to the front, e.g. when
+  it's done. `launch --keep-focus` leaves the focus where it is from
+  the focused terminal too.
 * `--match=FIELD:REGEX` is for the terminals whose `title`, `cwd`,
   `program` or `host` has a match of the regular expression (`^` and
   `$` for all of it), or `id:ID`: all of them for `send-text` and

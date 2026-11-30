@@ -4,7 +4,8 @@
  * Remote control: `foot @ COMMAND` controls the running foot, as
  * `kitty @` does kitty. foot (the application) listens on a socket of
  * its own ($FOOT_CONTROL_SOCKET, or in its Application Support folder;
- * the user's processes only), unless macos-remote-control=no.
+ * the user's processes only), unless macos-remote-control=no. A command
+ * is for the terminal it's called in, as tmux's, WezTerm's and Rex's.
  *
  * It's on by default, as the sockets of tmux, WezTerm and Rex are, and
  * unlike kitty's: programs reach that through the terminal itself,

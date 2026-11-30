@@ -1564,6 +1564,14 @@ drop_side(NSPoint p, struct split_rect r)
     if (_zoomed != NULL && _zoomed != leaf)
         [self setZoomed:NULL];
 
+    [self lendFocusToPane:win];
+}
+
+- (void)lendFocusToPane:(struct wl_window *)win
+{
+    if ([self leafOf:win] == NULL)
+        return;
+
     FootView *view = view_of(win);
     if (self.window != nil && self.window.firstResponder != view)
         [self.window makeFirstResponder:view];

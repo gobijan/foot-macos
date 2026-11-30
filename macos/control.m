@@ -33,7 +33,11 @@
  *
  * A terminal is a pane (struct wl_window), known by a number that it
  * keeps while it's open. Without --id, or --match, a command is for the
- * focused one: the key window's, or else the frontmost window's.
+ * terminal it was called in (terminal_of()): a program's commands are
+ * for where it runs, whatever the user looks at meanwhile. Called
+ * elsewhere (a script with a hot key of its own), or with --focused,
+ * it's for the focused one: the key window's, or else the frontmost
+ * window's.
  *
  * commands and run are the menus' items, as the command palette has
  * them (palette.m), for that terminal: what can be chosen there can be
@@ -42,6 +46,7 @@
 
 struct client {
     struct session_conn conn;
+    pid_t pid;      /* foot @'s (0: not known) */
 };
 
 static struct {
@@ -50,6 +55,9 @@ static struct {
     int listen_fd;
     char *path;
     uint32_t last_id;
+
+    /* The terminal the command that's run was called in, if any */
+    struct terminal *caller;
 } control = {.listen_fd = -1};
 
 struct reply {
@@ -92,10 +100,14 @@ assign_ids(void)
 static struct terminal *
 terminal_with_id(uint32_t id)
 {
+    /* (0: one that has none yet) */
     tll_foreach(control.wayl->terms, it) {
         const struct wl_window *win = it->item->window;
-        if (win != NULL && win->control_id == id && !it->item->shutdown.in_progress)
+        if (id != 0 && win != NULL && win->control_id == id &&
+            !it->item->shutdown.in_progress)
+        {
             return it->item;
+        }
     }
     return NULL;
 }
@@ -135,6 +147,86 @@ focused_terminal(void)
         term = focused_in(window);
     }
     return term;
+}
+
+static bool
+process_info(pid_t pid, struct proc_bsdinfo *info)
+{
+    return pid > 0 &&
+        proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, info, sizeof(*info)) == (int)sizeof(*info);
+}
+
+/*
+ * The terminal a process runs in, if any: the one whose program (the
+ * shell) has the same controlling terminal. A process without one (some
+ * programs run others in a session of their own: setsid()), or with
+ * another (script), is in the terminal whose program it descends from.
+ *
+ * Not on other machines (their programs have no PID here), and not
+ * through what has a terminal and a server of its own in between
+ * (tmux, ssh to this Mac): those are in no terminal of foot's.
+ */
+static struct terminal *
+terminal_of(pid_t pid)
+{
+    struct proc_bsdinfo info;
+    if (!process_info(pid, &info))
+        return NULL;
+
+    if (info.e_tdev != (uint32_t)NODEV) {
+        tll_foreach(control.wayl->terms, it) {
+            struct terminal *term = it->item;
+            struct proc_bsdinfo program;
+            if (term->window != NULL && !term->shutdown.in_progress &&
+                process_info(terminal_pid(term), &program) &&
+                program.e_tdev == info.e_tdev)
+            {
+                return term;
+            }
+        }
+    }
+
+    /* (Not forever, should the parents ever be a circle) */
+    for (int i = 0; i < 64 && pid > 1; i++) {
+        tll_foreach(control.wayl->terms, it) {
+            struct terminal *term = it->item;
+            if (term->window != NULL && !term->shutdown.in_progress &&
+                terminal_pid(term) == pid)
+            {
+                return term;
+            }
+        }
+
+        if (!process_info(pid, &info))
+            break;
+        pid = (pid_t)info.pbi_ppid;
+    }
+    return NULL;
+}
+
+/* An ID is a number, and nothing else */
+static uint32_t
+parse_id(NSString *value)
+{
+    const char *s = value.UTF8String;
+    if (s == NULL || s[0] < '0' || s[0] > '9')
+        return 0;
+
+    errno = 0;
+    char *end;
+    const unsigned long long id = strtoull(s, &end, 10);
+    return errno == 0 && *end == '\0' && id <= UINT32_MAX ? (uint32_t)id : 0;
+}
+
+/*
+ * A program that isn't in the focused terminal is in the background:
+ * what it opens, and what it runs of the menus, leaves the focus with
+ * the terminal the user is at (foot @ focus is how it takes it).
+ */
+static bool
+in_background(void)
+{
+    return control.caller != NULL && control.caller != focused_terminal();
 }
 
 /* What runs in it: its foreground process' name (not on other machines) */
@@ -180,9 +272,10 @@ matches(const struct terminal *term, NSString *field, NSRegularExpression *regex
 
 /*
  * --id=ID and --match=FIELD:REGEX (or with the value as the next
- * argument), removed from 'args': the terminals that are meant, in the
- * order they were opened in; without these options, the focused one.
- * Returns nil, with an error, if there's none.
+ * argument), --self and --focused, removed from 'args': the terminals
+ * that are meant, in the order they were opened in. Without these
+ * options, it's the one the command was called in; called elsewhere,
+ * the focused one. Returns nil, with an error, if there's none.
  */
 static NSArray<NSValue *> *
 targets(NSMutableArray<NSString *> *args, NSString **error)
@@ -190,6 +283,20 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
     NSMutableArray<NSValue *> *terms = [NSMutableArray array];
 
     for (NSUInteger i = 0; i < args.count; i++) {
+        const bool self = [args[i] isEqualToString:@"--self"];
+        if (self || [args[i] isEqualToString:@"--focused"]) {
+            [args removeObjectAtIndex:i];
+
+            struct terminal *term = self ? control.caller : focused_terminal();
+            if (term == NULL) {
+                *error = self
+                    ? @"--self: not called in a terminal of foot's (on this Mac)"
+                    : @"there is no terminal";
+                return nil;
+            }
+            return @[[NSValue valueWithPointer:term]];
+        }
+
         NSString *option = nil, *value = nil;
         for (NSString *name in @[@"--id", @"--match"]) {
             if ([args[i] hasPrefix:[name stringByAppendingString:@"="]]) {
@@ -208,7 +315,7 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
             continue;
 
         if ([option isEqualToString:@"--id"]) {
-            struct terminal *term = terminal_with_id((uint32_t)value.longLongValue);
+            struct terminal *term = terminal_with_id(parse_id(value));
             if (term == NULL) {
                 *error = [NSString stringWithFormat:
                     @"%@: no terminal with this ID (see foot @ ls)", value];
@@ -248,7 +355,7 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
         return terms;
     }
 
-    struct terminal *term = focused_terminal();
+    struct terminal *term = control.caller != NULL ? control.caller : focused_terminal();
     if (term == NULL) {
         *error = @"there is no terminal";
         return nil;
@@ -294,6 +401,7 @@ ls(NSMutableArray<NSString *> *args)
         entry[@"id"] = @(win->control_id);
         entry[@"window"] = @(((__bridge NSWindow *)win->nswindow).windowNumber);
         entry[@"focused"] = term == focused ? @YES : @NO;
+        entry[@"self"] = term == control.caller ? @YES : @NO;
         entry[@"title"] = string(win->fixed_title != NULL ? win->fixed_title : term->window_title);
         entry[@"cwd"] = string(term->cwd);
         entry[@"program"] = program_of(term);
@@ -387,7 +495,8 @@ set_title(NSMutableArray<NSString *> *args)
  * launch [OPTIONS] [COMMAND...]: a new terminal, in a window, a tab or
  * a split, next to the terminal that's meant. 'data' is the client's
  * environment (each variable ends with a NUL): the command's, as with
- * footclient. Prints the new terminal's ID.
+ * footclient. Prints the new terminal's ID. It has the focus, unless
+ * the caller is in the background, or with --keep-focus.
  */
 static struct reply
 launch(NSMutableArray<NSString *> *args, NSData *data)
@@ -414,7 +523,8 @@ launch(NSMutableArray<NSString *> *args, NSData *data)
     struct terminal *near = NULL;
     NSString *error;
     const bool chosen = [options indexOfObjectPassingTest:^BOOL(NSString *o, NSUInteger i, BOOL *s) {
-        return [o hasPrefix:@"--id"] || [o hasPrefix:@"--match"];
+        return [o hasPrefix:@"--id"] || [o hasPrefix:@"--match"] ||
+            [o isEqualToString:@"--self"] || [o isEqualToString:@"--focused"];
     }] != NSNotFound;
     if (!target(options, &near, &error) && (chosen || tll_length(control.wayl->terms) > 0))
         return failed(error);
@@ -423,6 +533,7 @@ launch(NSMutableArray<NSString *> *args, NSData *data)
     enum split_dir dir = SPLIT_RIGHT;
     NSString *cwd = nil, *client_cwd = nil, *title = nil;
     bool hold = false;
+    bool keep_focus = in_background();
 
     for (NSString *option in options) {
         NSString *value = [option substringFromIndex:
@@ -450,6 +561,8 @@ launch(NSMutableArray<NSString *> *args, NSData *data)
             title = value;
         else if ([option isEqualToString:@"--hold"])
             hold = true;
+        else if ([option isEqualToString:@"--keep-focus"])
+            keep_focus = true;
         else
             return failed([NSString stringWithFormat:@"launch: %@: unknown option", option]);
     }
@@ -477,7 +590,7 @@ launch(NSMutableArray<NSString *> *args, NSData *data)
 
     struct terminal *term = app_launch(
         near, type, dir, cwd.length > 0 ? cwd.fileSystemRepresentation : NULL,
-        (int)argc, argv, have_env ? envp : NULL, hold);
+        (int)argc, argv, have_env ? envp : NULL, hold, keep_focus);
 
     for (size_t i = 0; i < argc; i++)
         free(argv[i]);
@@ -559,13 +672,24 @@ commands(NSMutableArray<NSString *> *args, bool run)
     if (!target(args, &term, &error) && tll_length(control.wayl->terms) > 0)
         return failed(error);
 
-    /* In a window of several: the menus' items are for its focused one */
-    if (term != NULL)
+    /*
+     * In a window of several: the menus' items are for its focused one.
+     * To list them, and for a caller in the background, the pane has the
+     * focus for that long only
+     */
+    const bool lent = term != NULL && (!run || in_background());
+    FootSplitView *splits = term != NULL ? (__bridge FootSplitView *)term->window->splits : nil;
+    struct wl_window *before = splits.focused;
+
+    if (lent)
+        [splits lendFocusToPane:term->window];
+    else if (term != NULL)
         focus_terminal(term, false);
 
     NSArray<FootCommand *> *all = palette_commands(
         term != NULL ? (__bridge FootView *)term->window->view : nil);
 
+    struct reply reply;
     if (!run) {
         NSMutableString *out = [NSMutableString string];
         for (FootCommand *command in all) {
@@ -576,22 +700,34 @@ commands(NSMutableArray<NSString *> *args, bool run)
                 [out appendString:@"\t✓"];  /* As in the menus: it's on, or the one chosen */
             [out appendString:@"\n"];
         }
-        return succeeded([out dataUsingEncoding:NSUTF8StringEncoding]);
-    }
+        reply = succeeded([out dataUsingEncoding:NSUTF8StringEncoding]);
+    } else if (args.count == 0)
+        reply = failed(@"run: which command? (see foot @ commands)");
+    else {
+        NSString *title = [args componentsJoinedByString:@" "];
+        reply = failed([NSString stringWithFormat:
+            @"run: %@: no such command here (see foot @ commands)", title]);
 
-    if (args.count == 0)
-        return failed(@"run: which command? (see foot @ commands)");
-
-    NSString *title = [args componentsJoinedByString:@" "];
-    for (FootCommand *command in all) {
-        if ([command.title caseInsensitiveCompare:title] == NSOrderedSame) {
-            palette_run(command);
-            return succeeded(nil);
+        for (FootCommand *command in all) {
+            if ([command.title caseInsensitiveCompare:title] == NSOrderedSame) {
+                /* (A split, a tab or a window it opens) */
+                app_keep_focus(lent);
+                palette_run(command);
+                app_keep_focus(false);
+                reply = succeeded(nil);
+                break;
+            }
         }
     }
 
-    return failed([NSString stringWithFormat:
-        @"run: %@: no such command here (see foot @ commands)", title]);
+    /* (The command may have closed either of them) */
+    for (FootView *pane in lent ? splits.panes : @[]) {
+        if (pane.win == before) {
+            [splits lendFocusToPane:before];
+            break;
+        }
+    }
+    return reply;
 }
 
 static struct reply
@@ -634,36 +770,55 @@ client_close(struct client *c)
     free(c);
 }
 
+/* The rest of the answer, as the client reads it; or the client is gone */
+static bool
+fdm_reply(struct fdm *fdm, int fd, int events, void *data)
+{
+    struct client *c = data;
+
+    if ((events & (EPOLLHUP | EPOLLERR)) || !session_conn_flush(&c->conn) ||
+        !session_conn_has_output(&c->conn))
+    {
+        client_close(c);
+    }
+    return true;
+}
+
 /* The client's request ('args' nil: it wasn't one) is run, and answered; that's it */
 static void
 client_serve(struct client *c, NSMutableArray<NSString *> *args, NSData *data)
 {
-    const int fd = c->conn.fd;
+    bool sent;
 
     @autoreleasepool {
-        const struct reply reply = args != nil ? execute(args, data) : failed(@"not a request");
-
         /*
-         * The answer is written at once: the client reads it. Not
-         * forever, if it doesn't (the scrollback may be more than the
-         * socket's buffer takes)
+         * (A command that asks runs others meanwhile: it has found its
+         * terminals by then)
          */
-        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO,
-                   &(struct timeval){.tv_sec = 2}, sizeof(struct timeval));
+        control.caller = terminal_of(c->pid);
+        const struct reply reply = args != nil ? execute(args, data) : failed(@"not a request");
+        control.caller = NULL;
 
         struct session_msg msg = {0};
         session_msg_begin(&msg, CONTROL_MSG_REPLY);
         session_msg_i32(&msg, reply.status);
         session_msg_blob(&msg, reply.output.bytes, reply.output.length);
         session_msg_str(&msg, reply.error.UTF8String);
-        session_conn_send(&c->conn, &msg, -1);
+        sent = session_conn_send(&c->conn, &msg, -1);
         session_msg_free(&msg);
     }
 
-    /* (The FDM has it no more: fdm_client()) */
-    session_conn_close(&c->conn);
-    free(c);
+    /*
+     * What the socket's buffer didn't take (the scrollback may be more)
+     * is written as the client reads it: foot doesn't wait for a client
+     * that doesn't. (The FDM has it no more: fdm_client())
+     */
+    if (!sent || !session_conn_has_output(&c->conn) ||
+        !fdm_add(control.fdm, c->conn.fd, EPOLLOUT, &fdm_reply, c))
+    {
+        session_conn_close(&c->conn);
+        free(c);
+    }
 
     /* What the command changed is drawn */
     app_run_hooks();
@@ -735,6 +890,11 @@ fdm_listen(struct fdm *fdm, int fd, int events, void *data)
     struct client *c = xmalloc(sizeof(*c));
     session_conn_init(&c->conn, client);
 
+    /* Who asks: for the terminal it's in (terminal_of()) */
+    socklen_t len = sizeof(c->pid);
+    if (getsockopt(client, SOL_LOCAL, LOCAL_PEERPID, &c->pid, &len) < 0)
+        c->pid = 0;
+
     if (!fdm_add(fdm, client, EPOLLIN, &fdm_client, c)) {
         session_conn_close(&c->conn);
         free(c);
@@ -771,7 +931,11 @@ control_init(struct fdm *fdm, struct wayland *wayl, bool enabled)
         free(path);
         return;
     }
-    unlink(path);
+
+    /* (Only a socket: $FOOT_CONTROL_SOCKET may name anything) */
+    struct stat st;
+    if (lstat(path, &st) == 0 && S_ISSOCK(st.st_mode))
+        unlink(path);
 
     [[NSFileManager defaultManager]
               createDirectoryAtPath:@(path).stringByDeletingLastPathComponent

@@ -510,7 +510,8 @@ window_configure(struct wl_window *win, NSWindow *tab_parent, bool split)
         app_apply_color_theme(term, false);
         term_window_configured(term);
 
-        [splits focusPane:win];
+        if (!win->keep_focus)
+            [splits focusPane:win];
         app_windows_changed();
         app_run_hooks();
         return;
@@ -595,7 +596,22 @@ window_configure(struct wl_window *win, NSWindow *tab_parent, bool split)
         nswindow.tabbingMode = NSWindowTabbingModeDisallowed;
     }
 
-    [nswindow makeKeyAndOrderFront:nil];
+    /*
+     * Without taking the focus: a tab is there, but not selected; a
+     * window is behind the one in front
+     */
+    NSWindow *front = key != nil ? key : NSApp.mainWindow;
+    for (NSWindow *window in NSApp.orderedWindows) {
+        if (front != nil)
+            break;
+        if (window != nswindow && [window.contentView isKindOfClass:[FootSplitView class]])
+            front = window;
+    }
+
+    if (!win->keep_focus || front == nil || front == nswindow)
+        [nswindow makeKeyAndOrderFront:nil];
+    else if (tab_parent == nil)
+        [nswindow orderWindow:NSWindowBelow relativeTo:front.windowNumber];
     nswindow.tabbingMode = tabbing;
 
     app_run_hooks();
@@ -617,6 +633,7 @@ wayl_win_init(struct terminal *term, const char *token)
     win->resize_timeout_fd = -1;
     win->wm_capabilities.maximize = true;
     win->wm_capabilities.minimize = true;
+    win->keep_focus = app_new_keeps_focus();
 
     /* The real size is chosen in the initial configure */
     const NSRect rect = NSMakeRect(0, 0, 640, 400);
