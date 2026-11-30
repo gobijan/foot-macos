@@ -443,8 +443,13 @@ collect_open(const struct terminal *term, const struct range *at, url_list_t *fo
     for (size_t i = 0; i < ALEN(kinds); i++)
         add_files(term, at, &names[i], kinds[i] == HINT_FILE, found);
 
+    /*
+     * A link's URL (OSC 8) is whatever a program printed: one that
+     * begins like an option isn't for the launcher (its default, open,
+     * is told where the options end; another one may not be)
+     */
     tll_foreach(*found, it) {
-        if (!is_in(term, &it->item, at)) {
+        if (!is_in(term, &it->item, at) || it->item.url[0] == '-') {
             free(it->item.url);
             tll_remove(*found, it);
         }
@@ -482,8 +487,7 @@ hints_open_at(struct seat *seat, struct terminal *term, int row, int col, bool o
 
     const bool any = tll_length(found) > 0;
     tll_foreach(found, it) {
-        /* OSC-8 URLs can be anything: not an option for the launcher */
-        if (open && it->item.url[0] != '-') {
+        if (open) {
             urls_activate(seat, term, &it->item, serial);
             open = false;
         }

@@ -40,7 +40,7 @@ MACOS_DEFAULTS = [
     ('# initial-color-theme=dark\n',
      '# include=/Applications/foot.app/Contents/Resources/themes/<theme>  (e.g. catppuccin-mocha)\n'
      '# initial-color-theme=dark\n'),
-    ('# launch=xdg-open ${url}\n', '# launch=open ${url}\n'),
+    ('# launch=xdg-open ${url}\n', '# launch=open -- ${url}\n'),
 ]
 
 # The default colors, Grok Night and Grok Day (macos/default-colors.c)

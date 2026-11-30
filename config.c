@@ -3951,7 +3951,7 @@ config_load(struct config *conf, const char *conf_path,
         "osascript -e \"on run argv\" -e \"display notification (item 2 of argv) with title (item 1 of argv)\" -e \"end run\" ${title} ${body}",
         &conf->desktop_notifications.command.argv.args);
     tokenize_cmdline("--action ${action-name}=${action-label}", &conf->desktop_notifications.command_action_arg.argv.args);
-    tokenize_cmdline("open ${url}", &conf->url.launch.argv.args);
+    tokenize_cmdline("open -- ${url}", &conf->url.launch.argv.args);
 
     {
 
