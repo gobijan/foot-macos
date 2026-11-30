@@ -653,6 +653,12 @@ and its man pages: [foot(1)](../doc/foot.1.scd),
 [footclient(1)](../doc/footclient.1.scd) and
 [foot-ctlseqs(7)](../doc/foot-ctlseqs.7.scd). Wayland specific parts
 (compositors, fractional scaling, touchscreens) don't apply on macOS.
+The man pages are upstream's, with upstream's defaults. Those that are
+others here: `login-shell=yes`, `pad=8x8`, a font size of 13,
+`launch=open -- ${url}` in `[url]` (links open in the application
+that's the default for them), and notifications in Notification Center
+instead of with `notify-send`. The file that foot > Edit foot.ini…
+creates has the defaults as they are here.
 
 ## Contributing
 
