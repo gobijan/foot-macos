@@ -193,6 +193,8 @@ struct remote {
     char *host;
     pid_t ssh;                  /* 0: none */
     int ssh_log;                /* Its stderr; -1: none */
+    char ssh_line[1024];        /* A line of it that hasn't ended yet */
+    size_t ssh_line_len;
     char *error;                /* Its last line (e.g. why it failed); NULL: none */
     struct session_mux *mux;    /* NULL: not connected */
     uint32_t next_channel;
@@ -1983,6 +1985,10 @@ fdm_disconnected_window(struct fdm *fdm, int fd, int events, void *data)
         return true;
     }
 
+    /* (Nothing was typed after all) */
+    if (n < 0)
+        return true;
+
     /* Installing footd there: Enter, once asked; meanwhile, nothing */
     struct remote *r = rs->remote;
     if (r->asking) {
@@ -2596,7 +2602,31 @@ install_mark(struct remote *r, const char *what)
         remote_install_needed(r);
 }
 
-/* ssh's errors, in the log; the last one is kept (e.g. why it couldn't connect) */
+static void
+ssh_log_line(struct remote *r)
+{
+    char *line = r->ssh_line;
+    line[r->ssh_line_len] = '\0';
+    r->ssh_line_len = 0;
+
+    if (line[0] == '\0')
+        return;
+
+    if (strncmp(line, INSTALL_MARK, strlen(INSTALL_MARK)) == 0) {
+        install_mark(r, line + strlen(INSTALL_MARK));
+        return;
+    }
+
+    LOG_WARN("%s: %s", r->host, line);
+    free(r->error);
+    r->error = xstrdup(line);
+}
+
+/*
+ * ssh's errors, in the log; the last one is kept (e.g. why it couldn't
+ * connect). Line by line: a line comes in as many parts as it was
+ * written in, over the network.
+ */
 static void
 ssh_log_read(struct remote *r)
 {
@@ -2605,22 +2635,21 @@ ssh_log_read(struct remote *r)
 
     char buf[1024];
     ssize_t n;
-    while ((n = read(r->ssh_log, buf, sizeof(buf) - 1)) > 0 || (n < 0 && errno == EINTR)) {
-        if (n <= 0)
-            continue;
-        buf[n] = '\0';
-        for (char *line = strtok(buf, "\r\n"); line != NULL; line = strtok(NULL, "\r\n")) {
-            if (strncmp(line, INSTALL_MARK, strlen(INSTALL_MARK)) == 0) {
-                install_mark(r, line + strlen(INSTALL_MARK));
-                continue;
-            }
-            LOG_WARN("%s: %s", r->host, line);
-            free(r->error);
-            r->error = xstrdup(line);
+    while ((n = read(r->ssh_log, buf, sizeof(buf))) > 0 || (n < 0 && errno == EINTR)) {
+        for (ssize_t i = 0; i < n; i++) {
+            const bool end = buf[i] == '\r' || buf[i] == '\n';
+
+            /* (One that's longer than this: in parts) */
+            if (end || r->ssh_line_len == sizeof(r->ssh_line) - 1)
+                ssh_log_line(r);
+            if (!end)
+                r->ssh_line[r->ssh_line_len++] = buf[i];
         }
     }
 
     if (n == 0 || errno != EAGAIN) {
+        /* Its last line may have no end */
+        ssh_log_line(r);
         fdm_del(footd.fdm, r->ssh_log);
         r->ssh_log = -1;
     }
@@ -2998,6 +3027,7 @@ spawn_ssh(struct remote *r, int in, int out, const char *command, reaper_cb exit
     if (r->ssh_log >= 0)
         fdm_del(footd.fdm, r->ssh_log);
     r->ssh_log = log[0];
+    r->ssh_line_len = 0;
     if (!set_nonblocking(log[0]) || !fdm_add(footd.fdm, log[0], EPOLLIN, &fdm_ssh_log, r)) {
         close(log[0]);
         r->ssh_log = -1;

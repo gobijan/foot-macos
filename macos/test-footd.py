@@ -467,12 +467,14 @@ def test_remote(footd, tmp):
                 '        exec "$d/footd" --bridge --socket="$d/s.sock" --log-to-stderr ;;\n'
                 '    esac ;;\n'
                 'floodhost) exec "$TEST_PYTHON" "$TEST_LOGIN/flood.py" ;;\n'
-                # (Not there; installing it, the connection is lost before its end)
+                # (Not there, which it says in two parts; installing it, the
+                # connection is lost before its end)
                 'shorthost)\n'
                 '    case $3 in\n'
                 '    *footd.new*) head -c $(($(wc -c <"$TEST_FOOTD") - 8)) |\n'
                 '        HOME="$TEST_NEWHOST/short" eval "$3" ;;\n'
-                '    *)  echo "footd-install: $(uname -s) $(uname -m) none" >&2; exit 3 ;;\n'
+                '    *)  printf "footd-ins" >&2; sleep 0.3\n'
+                '        echo "tall: $(uname -s) $(uname -m) none" >&2; exit 3 ;;\n'
                 '    esac ;;\n'
                 'pwhost*)\n'
                 '    t=$TEST_LOGIN/$2.token\n'
