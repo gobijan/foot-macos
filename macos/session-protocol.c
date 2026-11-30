@@ -7,6 +7,13 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
+/* The system's, not foot's spawn.h (the project's root is an include directory) */
+#if defined(__APPLE__)
+ #include <sys/../spawn.h>
+#else
+ #include <linux/../spawn.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -828,6 +835,63 @@ footd_running(const char *socket_path)
  * Under a lock, that footd also takes when it exits: either it's there
  * (and stays), or it's gone (and the socket with it)
  */
+bool
+session_footd_spawn(const char *footd, int listen_fd, const char *socket_path,
+                    char *const envp[])
+{
+    char *socket_arg = xasprintf("--socket=%s", socket_path);
+    char *const argv[] = {(char *)footd, "--listen-fd=3", socket_arg, NULL};
+
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_adddup2(&actions, 1, 2);
+    posix_spawn_file_actions_adddup2(&actions, listen_fd, 3);
+
+    /* (It's close-on-exec, listen_on(): as 3 already, it wouldn't be copied, and may stay so) */
+    if (listen_fd == 3)
+        fcntl(listen_fd, F_SETFD, 0);
+
+    /*
+     * Its own session (no controlling terminal), and nothing else of
+     * ours: where the system can't see to that, our descriptors are
+     * close-on-exec themselves
+     */
+    short flags = POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
+#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
+    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
+#endif
+
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+    posix_spawnattr_setflags(&attr, flags);
+
+    sigset_t mask;
+    sigemptyset(&mask);
+    posix_spawnattr_setsigmask(&attr, &mask);
+
+    sigset_t defaults;
+    sigfillset(&defaults);
+    posix_spawnattr_setsigdefault(&attr, &defaults);
+
+    pid_t pid;
+    const int err = posix_spawn(&pid, footd, &actions, &attr, argv, envp);
+
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&actions);
+    free(socket_arg);
+
+    if (err != 0) {
+        errno = err;
+        LOG_ERRNO("%s: failed to start", footd);
+        return false;
+    }
+
+    LOG_INFO("started footd (PID=%d)", pid);
+    return true;
+}
+
 int
 session_footd_connect(const char *path,
                       bool (*spawn)(int listen_fd, const char *path, void *data),

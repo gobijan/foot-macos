@@ -318,6 +318,16 @@ int session_footd_connect(const char *path,
                           void *data);
 
 /*
+ * Starts the footd at 'footd' (its executable) for the above's 'spawn':
+ * with 'listen_fd' as its socket (and no other descriptor of ours,
+ * which its sessions' programs would have), the environment 'envp',
+ * and a session of its own (no terminal, and none of our signals'
+ * dispositions). Returns whether it's started.
+ */
+bool session_footd_spawn(const char *footd, int listen_fd, const char *socket_path,
+                         char *const envp[]);
+
+/*
  * The lock footd holds while it runs: a socket that refuses connections
  * is left behind by a footd that's gone, unless that's locked (its
  * backlog is full then)

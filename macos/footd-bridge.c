@@ -9,12 +9,6 @@
 #include <limits.h>
 #include <pwd.h>
 #include <signal.h>
-/* The system's, not foot's spawn.h (the project's root is an include directory) */
-#if defined(__APPLE__)
- #include <sys/../spawn.h>
-#else
- #include <linux/../spawn.h>
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,48 +89,9 @@ spawn_footd(int listen_fd, const char *socket_path, void *data)
         return false;
     }
 
-    char *socket_arg = xasprintf("--socket=%s", socket_path);
-    char *const argv[] = {path, "--listen-fd=3", socket_arg, NULL};
-
-    posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_adddup2(&actions, 1, 2);
-    posix_spawn_file_actions_adddup2(&actions, listen_fd, 3);
-
-    /* (It's close-on-exec: as 3 already, it wouldn't be copied, and may stay so) */
-    if (listen_fd == 3)
-        fcntl(listen_fd, F_SETFD, 0);
-
-    posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(
-        &attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-
-    sigset_t mask;
-    sigemptyset(&mask);
-    posix_spawnattr_setsigmask(&attr, &mask);
-    sigset_t defaults;
-    sigfillset(&defaults);
-    posix_spawnattr_setsigdefault(&attr, &defaults);
-
-    pid_t pid;
-    const int err = posix_spawn(&pid, path, &actions, &attr, argv, environ);
-
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&actions);
-    free(socket_arg);
+    const bool ok = session_footd_spawn(path, listen_fd, socket_path, environ);
     free(path);
-
-    if (err != 0) {
-        errno = err;
-        LOG_ERRNO("failed to start footd");
-        return false;
-    }
-
-    LOG_INFO("started footd (PID=%d)", pid);
-    return true;
+    return ok;
 }
 
 /*

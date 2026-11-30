@@ -21,12 +21,6 @@
 #include <time.h>
 #include <unistd.h>
 
-/*
- * The system's spawn.h: foot has one of its own, found first (the
- * project's root is an include directory). sys/ is only in the SDK's.
- */
-#include <sys/../spawn.h>
-
 #include <mach-o/dyld.h>
 #include <sys/epoll.h>
 #include <sys/file.h>
@@ -648,55 +642,11 @@ spawn_footd(int listen_fd, const char *socket_path, void *data)
         return false;
     }
 
-    char *socket_arg = xasprintf("--socket=%s", socket_path);
-    char *const argv[] = {path, "--listen-fd=3", socket_arg, NULL};
-
-    posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_adddup2(&actions, 1, 2);
-    posix_spawn_file_actions_adddup2(&actions, listen_fd, 3);
-
-    /* (It's close-on-exec: as 3 already, it wouldn't be copied, and may stay so) */
-    if (listen_fd == 3)
-        fcntl(listen_fd, F_SETFD, 0);
-
-    /* Its own session (no controlling terminal), and nothing else of ours */
-    posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(
-        &attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT |
-               POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-
-    sigset_t mask;
-    sigemptyset(&mask);
-    posix_spawnattr_setsigmask(&attr, &mask);
-
-    sigset_t defaults;
-    sigfillset(&defaults);
-    posix_spawnattr_setsigdefault(&attr, &defaults);
-
     char **envp = footd_environment();
-
-    pid_t pid;
-    const int err = posix_spawn(&pid, path, &actions, &attr, argv, envp);
-
+    const bool ok = session_footd_spawn(path, listen_fd, socket_path, envp);
     free(envp);
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&actions);
-    free(socket_arg);
-
-    if (err != 0) {
-        errno = err;
-        LOG_ERRNO("%s: failed to start", path);
-        free(path);
-        return false;
-    }
-
-    LOG_INFO("started footd (PID=%d)", pid);
     free(path);
-    return true;
+    return ok;
 }
 
 /*

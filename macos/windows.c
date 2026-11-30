@@ -15,7 +15,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 
-/* The system's spawn.h: foot's own is found first (see macos/session.c) */
+/* The system's spawn.h: foot's own is found first (the project's root is an include directory) */
 #include <sys/../spawn.h>
 
 #include <tllist.h>
