@@ -2875,7 +2875,7 @@ handle_askpass(struct client *helper, uint64_t token, const char *prompt, bool c
         return;
     }
 
-    /* Answered before: once for each ssh (asked again, it was wrong) */
+    /* Answered before: once for each ssh (asked again, it was wrong; not a code that's good once) */
     bool again = false;
     tll_foreach(r->secrets, it) {
         struct secret *secret = &it->item;
@@ -2943,7 +2943,7 @@ handle_answer(struct client *window, uint64_t id, bool ok, const char *answer)
     if (!ok) {
         LOG_INFO("%s: refused: %s", r->host, ask->prompt);
         r->refused = true;
-    } else if (!ask->confirm) {
+    } else if (!ask->confirm && !session_prompt_is_one_time(ask->prompt)) {
         tll_foreach(r->secrets, it) {
             if (strcmp(it->item.prompt, ask->prompt) == 0) {
                 free(it->item.prompt);

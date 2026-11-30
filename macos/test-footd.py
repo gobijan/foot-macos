@@ -441,7 +441,7 @@ def test_remote(footd, tmp):
     login = os.path.join(tmp, 'login')
     os.mkdir(login)
     others = [remote_path, os.path.join(newhost, 's.sock')] + \
-        [f'{pw_remote_path}.{host}' for host in ['pwhost', 'pwhost2', 'pwhost3']]
+        [f'{pw_remote_path}.{host}' for host in ['pwhost', 'pwhost2', 'pwhost3', 'codehost']]
     with open(ssh, 'w') as f:
         # ssh's arguments: OPTIONS -- HOST COMMAND. newhost: footd isn't
         # there (its "old" file: an old one is); what the commands do.
@@ -485,6 +485,11 @@ def test_remote(footd, tmp):
                 '        [ "$pw" = secret ] && exec "$TEST_FOOTD" --bridge --socket="$TEST_PWREMOTE.$2" --log-to-stderr\n'
                 '    done\n'
                 '    echo "Permission denied (password)." >&2; exit 255 ;;\n'
+                # (Asks for a code, each time)
+                'codehost)\n'
+                '    code=$("$SSH_ASKPASS" "Verification code: ") || exit 255\n'
+                '    [ "$code" = 123456 ] || { echo "Permission denied." >&2; exit 255; }\n'
+                '    exec "$TEST_FOOTD" --bridge --socket="$TEST_PWREMOTE.$2" --log-to-stderr ;;\n'
                 '*) echo "no such host: $2" >&2; exit 255 ;;\n'
                 'esac\n')
     os.chmod(ssh, 0o755)
@@ -636,7 +641,7 @@ ended('taken')
 
         # One that sends on and on to a window that isn't read: the
         # connection ends, not footd's memory
-        win, _ = create(c, 110, 12, ['/bin/sh', '-c', 'echo up'], host='floodhost')
+        win, _ = create(c, 121, 21, ['/bin/sh', '-c', 'echo up'], host='floodhost')
         flood = os.path.join(login, 'flood')
         deadline = time.time() + TIMEOUT
         while not os.path.exists(flood):
@@ -647,17 +652,17 @@ ended('taken')
             if f.read() != 'dropped':
                 raise Failure('remote: footd took all that was sent for a window that is not read')
         win.close()
-        c.send(KILL, u64(110) + u64(12))
+        c.send(KILL, u64(121) + u64(21))
 
         # Only a part of footd arrives there (it may run, as on Linux): not installed
-        win, _ = create(c, 109, 11, ['/bin/sh', '-c', 'echo up'], host='shorthost', started=False)
+        win, _ = create(c, 120, 20, ['/bin/sh', '-c', 'echo up'], host='shorthost', started=False)
         win.read_until(b"footd isn't on shorthost")
         win.write(b'\r')
         win.read_until(b'failed to install footd on shorthost: only a part of footd arrived')
         if os.listdir(os.path.join(newhost, 'short', '.local', 'bin')):
             raise Failure('remote: a part of footd was installed')
         win.close()
-        c.send(KILL, u64(109) + u64(11))
+        c.send(KILL, u64(120) + u64(20))
 
         # footd isn't there: the window asks, and Enter installs it (this one: a machine like this)
         win, _ = create(c, 104, 6, ['/bin/sh', '-c', 'echo up; read x'], host='newhost', started=False)
@@ -721,10 +726,10 @@ ended('taken')
         asker = Client(path)
         asker.hello(features=CLIENT_ASK)
 
-        def asked(host, again=0):
+        def asked(host, again=0, prompt=None):
             r = asker.expect(ASK)
             id, got = r.u64(), (r.str(), r.str(), r.u8(), r.u8())
-            if got != (host, f"{host}'s password: ", 0, again):
+            if got != (host, prompt or f"{host}'s password: ", 0, again):
                 raise Failure(f'remote: asked {got}')
             return id
 
@@ -756,6 +761,24 @@ ended('taken')
         c.expect(STARTED)
         if select.select([asker.sock], [], [], .3)[0]:
             raise Failure('remote: asked again after reconnecting')
+
+        # Not with a code that's good once: that's asked for each time
+        code = 'Verification code: '
+        win4, _ = create(c, 113, 13, ['/bin/sh', '-c', 'echo coded; read x'], host='codehost',
+                         started=False)
+        id = asked('codehost', prompt=code)
+        win4.sent()
+        answer(id, '123456')
+        if c.expect(STARTED).u64() != 113:
+            raise Failure('remote: STARTED for another session')
+        win4.read_until(b'coded')
+        kill_ssh('codehost')
+        win4.read_past(b'connection to codehost is lost')
+        answer(asked('codehost', prompt=code), '123456')
+        win4.read_until(b'coded')
+        c.expect(STARTED)
+        win4.close()
+        c.send(KILL, u64(113) + u64(13))
 
         # Another program asks as ssh's helper would, with the token of an
         # ssh that hasn't asked (it has a key now): it isn't told the password

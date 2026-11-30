@@ -4,6 +4,7 @@
 
 #include "session-protocol.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -22,6 +23,7 @@
 #define LOG_ENABLE_DBG 0
 #include "log.h"
 #include "debug.h"
+#include "util.h"
 #include "xmalloc.h"
 
 /* At most this many descriptors come with one recvmsg() */
@@ -225,6 +227,80 @@ session_read_strv(struct session_reader *r)
         }
     }
     return strv;
+}
+
+/* Whether 'text' has 'word', as a word of its own */
+static bool
+has_word(const char *text, const char *word)
+{
+    const size_t len = strlen(word);
+    for (const char *p = strstr(text, word); p != NULL; p = strstr(p + 1, word)) {
+        const bool begins = p == text || !isalnum((unsigned char)p[-1]);
+        if (begins && !isalnum((unsigned char)p[len]))
+            return true;
+    }
+    return false;
+}
+
+bool
+session_prompt_is_one_time(const char *prompt)
+{
+    /* In lower case, without who's asked for ("user@host's password:"): names have words too */
+    char *text = xstrdup(prompt);
+    for (char *word = text; *word != '\0';) {
+        char *end = word + strcspn(word, " \t\r\n");
+        const bool name = memchr(word, '@', end - word) != NULL;
+        for (char *p = word; p < end; p++)
+            *p = name ? ' ' : (char)tolower((unsigned char)*p);
+        word = end + strspn(end, " \t\r\n");
+    }
+
+    static const char *const once[] = {
+        "one-time", "one time", "onetime", "otp", "verification", "passcode",
+        "authenticator", "two-factor", "2fa",
+    };
+    static const char *const kept[] = {"password", "passphrase"};
+    static const char *const maybe[] = {"code", "token"};
+
+    /* "One-time password": not a password to keep; a key's passphrase is, whatever the key's name */
+    bool one_time = false, decided = false;
+    for (size_t i = 0; i < ALEN(once) && !decided; i++)
+        one_time = decided = has_word(text, once[i]);
+    for (size_t i = 0; i < ALEN(kept) && !decided; i++)
+        decided = strstr(text, kept[i]) != NULL;
+    for (size_t i = 0; i < ALEN(maybe) && !decided; i++)
+        one_time = decided = has_word(text, maybe[i]);
+
+    free(text);
+    return one_time;
+}
+
+UNITTEST
+{
+    static const struct {
+        const char *prompt;
+        bool one_time;
+    } tests[] = {
+        {"bijan@example.com's password: ", false},
+        {"(bijan@example.com) Password: ", false},
+        {"Enter passphrase for key '/Users/b/.ssh/id_ed25519': ", false},
+        {"Enter passphrase for key '/Users/b/.ssh/code_token': ", false},
+        {"me@laptop's password: ", false},          /* (No "otp") */
+        {"me@code-server's password: ", false},
+        {"otp@2fa's password: ", false},
+        {"Enter PIN for 'YubiKey': ", false},
+        {"Verification code: ", true},
+        {"(bijan@example.com) Verification code: ", true},
+        {"One-time password (OATH) for `bijan': ", true},
+        {"Passcode or option (1-3): ", true},
+        {"Enter the code that was sent to you: ", true},
+        {"OTP: ", true},
+        {"Password & verification code: ", true},
+        {"", false},
+    };
+
+    for (size_t i = 0; i < ALEN(tests); i++)
+        xassert(session_prompt_is_one_time(tests[i].prompt) == tests[i].one_time);
 }
 
 void

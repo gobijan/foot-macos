@@ -217,6 +217,14 @@ const void *session_read_blob(struct session_reader *r, size_t *len);
 /* Overwrites 's' (e.g. a password), and frees it (NULL: nothing) */
 void session_erase(char *s);
 
+/*
+ * Whether what ssh asks for with 'prompt' is good once only (a code of
+ * an authenticator, or one that was sent): not to be kept, and not the
+ * answer the next time. By the prompt's words: there's nothing else to
+ * go by.
+ */
+bool session_prompt_is_one_time(const char *prompt);
+
 /* Whether there's more: optional fields, added later (see above) */
 bool session_read_more(const struct session_reader *r);
 

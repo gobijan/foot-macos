@@ -8,16 +8,19 @@
 #define LOG_ENABLE_DBG 0
 #include "log.h"
 #include "session.h"
+#include "session-protocol.h"
 #include "terminal.h"
 
 /*
  * Logging in to other machines (sessions there, over SSH): what ssh
  * asks, a password or a key's passphrase (or a yes or no), footd passes
  * on (footd-askpass.c), and it's asked here: a sheet, on a window there.
- * The answer may be kept in the Keychain (by machine and prompt): the
- * next time, it's the answer, without asking. One that turned out
- * wrong is forgotten, and asked for again. footd keeps answers too,
- * while it runs (connecting again doesn't ask).
+ * The answer may be kept in the Keychain (by machine and prompt: a
+ * machine may ask for a key's passphrase and for a password): the next
+ * time, it's the answer, without asking. One that turned out wrong is
+ * forgotten, and asked for again. footd keeps answers too, while it
+ * runs (connecting again doesn't ask). Not a code that's good once
+ * (session_prompt_is_one_time()): that's asked for each time.
  */
 
 static NSString *const keychain_service = @"foot SSH";
@@ -25,13 +28,20 @@ static NSString *const keychain_service = @"foot SSH";
 /* Those asked, by ID (sheets) */
 static NSMutableDictionary<NSNumber *, NSAlert *> *asking;
 
+/*
+ * An item is one of its service and account: the account has the
+ * prompt, for each of a machine's secrets to have one. 'old': as they
+ * were kept before (the machine alone, so one for each; found, and
+ * forgotten, still).
+ */
 static NSMutableDictionary *
-keychain_query(NSString *host, NSString *prompt)
+keychain_query(NSString *host, NSString *prompt, bool old)
 {
     return [@{
         (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
         (__bridge id)kSecAttrService: keychain_service,
-        (__bridge id)kSecAttrAccount: host,
+        (__bridge id)kSecAttrAccount:
+            old ? host : [NSString stringWithFormat:@"%@ (%@)", host, prompt],
         (__bridge id)kSecAttrComment: prompt,
     } mutableCopy];
 }
@@ -39,21 +49,25 @@ keychain_query(NSString *host, NSString *prompt)
 static NSString *
 keychain_find(NSString *host, NSString *prompt)
 {
-    NSMutableDictionary *query = keychain_query(host, prompt);
-    query[(__bridge id)kSecReturnData] = @YES;
-    query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
+    for (int old = 0; old < 2; old++) {
+        NSMutableDictionary *query = keychain_query(host, prompt, old);
+        query[(__bridge id)kSecReturnData] = @YES;
+        query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
 
-    CFTypeRef data = NULL;
-    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &data) != errSecSuccess)
-        return nil;
-    return [[NSString alloc] initWithData:(__bridge_transfer NSData *)data
-                                 encoding:NSUTF8StringEncoding];
+        CFTypeRef data = NULL;
+        if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &data) == errSecSuccess) {
+            return [[NSString alloc] initWithData:(__bridge_transfer NSData *)data
+                                         encoding:NSUTF8StringEncoding];
+        }
+    }
+    return nil;
 }
 
 static void
 keychain_forget(NSString *host, NSString *prompt)
 {
-    SecItemDelete((__bridge CFDictionaryRef)keychain_query(host, prompt));
+    for (int old = 0; old < 2; old++)
+        SecItemDelete((__bridge CFDictionaryRef)keychain_query(host, prompt, old));
 }
 
 static void
@@ -61,7 +75,7 @@ keychain_keep(NSString *host, NSString *prompt, NSString *answer)
 {
     keychain_forget(host, prompt);
 
-    NSMutableDictionary *item = keychain_query(host, prompt);
+    NSMutableDictionary *item = keychain_query(host, prompt, false);
     item[(__bridge id)kSecAttrLabel] = [NSString stringWithFormat:@"foot: %@", host];
     item[(__bridge id)kSecValueData] = [answer dataUsingEncoding:NSUTF8StringEncoding];
     const OSStatus status = SecItemAdd((__bridge CFDictionaryRef)item, NULL);
@@ -93,9 +107,12 @@ window_on(NSString *host)
     return there.anyObject;
 }
 
-/* The question: a secret ('field', and whether to 'keep' it), or else yes or no */
+/*
+ * The question: a secret ('field', and whether to 'keep' it; not asked,
+ * if it's good 'once' only), or else yes or no
+ */
 static NSAlert *
-login_alert(NSString *title, NSString *prompt, bool confirm, bool again,
+login_alert(NSString *title, NSString *prompt, bool confirm, bool again, bool once,
             NSSecureTextField **field, NSButton **keep)
 {
     NSAlert *alert = [[NSAlert alloc] init];
@@ -117,10 +134,12 @@ login_alert(NSString *title, NSString *prompt, bool confirm, bool again,
     [alert addButtonWithTitle:@"Cancel"];
 
     *field = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 22)];
-    *keep = [NSButton checkboxWithTitle:@"Remember in Keychain" target:nil action:nil];
-    (*keep).state = NSControlStateValueOn;
+    if (!once) {
+        *keep = [NSButton checkboxWithTitle:@"Remember in Keychain" target:nil action:nil];
+        (*keep).state = NSControlStateValueOn;
+    }
 
-    NSStackView *stack = [NSStackView stackViewWithViews:@[*field, *keep]];
+    NSStackView *stack = [NSStackView stackViewWithViews:once ? @[*field] : @[*field, *keep]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
@@ -143,7 +162,8 @@ ask(uint64_t id, const char *host_, const char *prompt_, bool confirm, bool agai
     }
 
     /* Kept (and right, as far as known) */
-    if (!confirm) {
+    const bool once = session_prompt_is_one_time(prompt.UTF8String);
+    if (!confirm && !once) {
         if (again)
             keychain_forget(host, prompt);
         else {
@@ -164,7 +184,8 @@ ask(uint64_t id, const char *host_, const char *prompt_, bool confirm, bool agai
 
     NSSecureTextField *field = nil;
     NSButton *keep = nil;
-    NSAlert *alert = login_alert(connections_title(host), prompt, confirm, again, &field, &keep);
+    NSAlert *alert = login_alert(
+        connections_title(host), prompt, confirm, again, once, &field, &keep);
 
     if (asking == nil)
         asking = [NSMutableDictionary dictionary];
@@ -179,7 +200,7 @@ ask(uint64_t id, const char *host_, const char *prompt_, bool confirm, bool agai
         const bool ok = response == NSAlertFirstButtonReturn;
         NSString *answer = field != nil ? field.stringValue : @"";
         sessions_answer(id, ok, answer.UTF8String);
-        if (ok && keep.state == NSControlStateValueOn)
+        if (ok && keep != nil && keep.state == NSControlStateValueOn)
             keychain_keep(host, prompt, answer);
         field.stringValue = @"";
     }];
