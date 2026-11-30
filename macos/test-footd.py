@@ -608,14 +608,25 @@ def test_remote(footd, tmp):
             if a.read() != b.read():
                 raise Failure('remote: what was installed is not footd')
 
-        # Removed: its sessions end, their windows close, and the window that asked is told
-        c.send(UNINSTALL, string('newhost'))
-        if c.expect(FAILED).u64() != 104:
-            raise Failure('remote: FAILED for another session')
-        r = c.expect(UNINSTALLED)
-        host, error = r.str(), r.str()
-        if host != 'newhost' or error:
-            raise Failure(f'remote: UNINSTALLED {host!r} {error!r}')
+        # Removed: its sessions end, their windows close, and the window that asked is told;
+        # a port of it that's open here is closed
+        server, port = port_server()
+        try:
+            here, error = forward(c, 77, 'newhost', port)
+            if here == 0 or error:
+                raise Failure(f'remote: a port of newhost: {here}, {error!r}')
+            c.send(UNINSTALL, string('newhost'))
+            if c.expect(FAILED).u64() != 104:
+                raise Failure('remote: FAILED for another session')
+            r = c.expect(UNINSTALLED)
+            host, error = r.str(), r.str()
+            if host != 'newhost' or error:
+                raise Failure(f'remote: UNINSTALLED {host!r} {error!r}')
+            if not port_refuses(here):
+                raise Failure('remote: a port of the machine footd was removed from is open')
+        finally:
+            server.shutdown()
+            server.server_close()
         win.read_eof()
         if os.path.exists(os.path.join(newhost, 'footd')):
             raise Failure('remote: not removed')

@@ -2536,8 +2536,9 @@ remote_uninstall(struct remote *r, struct client *c)
         remote_session_free(rs);
     }
 
-    /* Nothing goes on there any more */
+    /* Nothing goes on there any more; its ports here lead nowhere */
     timer_set(r->timer, 0);
+    remote_forwards_close(r);
     session_mux_destroy(r->mux);
     r->mux = NULL;
     if (r->ssh > 0)
