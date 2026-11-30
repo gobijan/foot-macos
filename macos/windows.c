@@ -6,12 +6,17 @@
  */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #include <sys/stat.h>
+#include <sys/wait.h>
+
+/* The system's spawn.h: foot's own is found first (see macos/session.c) */
+#include <sys/../spawn.h>
 
 #include <tllist.h>
 
@@ -29,6 +34,8 @@
 #include "xmalloc.h"
 
 #include "default-config.h"
+
+extern char **environ;
 
 struct new_window_context {
     const struct config *conf;
@@ -235,6 +242,52 @@ windows_create_settings(const char *path)
     return true;
 }
 
+#define EDITOR_MARK "foot-editor:"
+
+/*
+ * What the shell printed for get_editor(): $VISUAL's line and $EDITOR's
+ * are marked, after whatever its startup files print themselves (a
+ * greeting, the day's fortune)
+ */
+static char *
+editor_from(const char *output)
+{
+    for (const char *line = output; line != NULL;) {
+        const char *end = strchr(line, '\n');
+
+        if (strncmp(line, EDITOR_MARK, strlen(EDITOR_MARK)) == 0) {
+            const char *value = line + strlen(EDITOR_MARK);
+            const size_t len = end != NULL ? (size_t)(end - value) : strlen(value);
+            if (len > 0)
+                return xstrndup(value, len);
+        }
+        line = end != NULL ? end + 1 : NULL;
+    }
+    return xstrdup("vi");
+}
+
+UNITTEST
+{
+    static const struct {
+        const char *output;
+        const char *editor;
+    } tests[] = {
+        {"\n" EDITOR_MARK "code -w\n" EDITOR_MARK "vi\n", "code -w"},
+        {"\n" EDITOR_MARK "\n" EDITOR_MARK "hx\n", "hx"},
+        {"Welcome back!\nYou have mail.\n" EDITOR_MARK "\n" EDITOR_MARK "nvim\n", "nvim"},
+        {"no newline at its end\n" EDITOR_MARK "nano", "nano"},
+        {"\n" EDITOR_MARK "\n" EDITOR_MARK "\n", "vi"},
+        {"the shell failed\n", "vi"},
+        {"", "vi"},
+    };
+
+    for (size_t i = 0; i < ALEN(tests); i++) {
+        char *editor = editor_from(tests[i].output);
+        xassert(streq(editor, tests[i].editor));
+        free(editor);
+    }
+}
+
 /*
  * $VISUAL, or $EDITOR. When started from Finder/Dock, these aren't in
  * our environment; ask the user's login shell (works with POSIX
@@ -249,26 +302,47 @@ get_editor(const char *shell)
     if (editor != NULL && editor[0] != '\0')
         return xstrdup(editor);
 
-    char *cmd = xasprintf(
-        "'%s' -l -c 'printf \"%%s\\n%%s\" \"$VISUAL\" \"$EDITOR\"' 2>/dev/null </dev/null",
-        shell);
-    FILE *f = popen(cmd, "r");
-    free(cmd);
+    int fds[2];
+    if (pipe(fds) < 0)
+        return xstrdup("vi");
 
-    char visual[1024] = {0};
-    char editor_buf[1024] = {0};
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addclose(&actions, fds[0]);
+    posix_spawn_file_actions_addclose(&actions, fds[1]);
 
-    if (f != NULL) {
-        if (fgets(visual, sizeof(visual), f) != NULL)
-            (void)!fgets(editor_buf, sizeof(editor_buf), f);
-        pclose(f);
+    /* (Each at a line's beginning, whatever was printed before) */
+    char *const argv[] = {
+        (char *)shell, "-l", "-c",
+        "printf '\\n" EDITOR_MARK "%s\\n" EDITOR_MARK "%s\\n' \"$VISUAL\" \"$EDITOR\"",
+        NULL,
+    };
+
+    pid_t pid;
+    const bool spawned = posix_spawnp(&pid, shell, &actions, NULL, argv, environ) == 0;
+    posix_spawn_file_actions_destroy(&actions);
+    close(fds[1]);
+
+    char output[16 * 1024];
+    size_t len = 0;
+    while (spawned && len < sizeof(output) - 1) {
+        const ssize_t n = read(fds[0], &output[len], sizeof(output) - 1 - len);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        len += n;
     }
+    output[len] = '\0';
+    close(fds[0]);
 
-    visual[strcspn(visual, "\n")] = '\0';
-    editor_buf[strcspn(editor_buf, "\n")] = '\0';
-
-    return xstrdup(visual[0] != '\0' ? visual :
-                   editor_buf[0] != '\0' ? editor_buf : "vi");
+    /* (The reaper may have been first) */
+    if (spawned)
+        waitpid(pid, NULL, 0);
+    return editor_from(output);
 }
 
 /*

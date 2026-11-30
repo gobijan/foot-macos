@@ -936,7 +936,11 @@ class Tests:
             wait(f'{action}: not performed', lambda: not os.path.exists(
                 os.path.join(t.tmp, 'action')))
 
-        t.start(env=dict(VISUAL='', EDITOR=f'{launch} edit'))
+        # The editor is the login shell's (foot from the Finder has none in
+        # its environment), whose startup file prints a greeting first
+        with open(os.path.join(t.tmp, '.profile'), 'w') as f:
+            f.write(f'echo "Welcome back!"\nexport EDITOR="{launch} edit"\n')
+        t.start(env=dict(VISUAL='', EDITOR='', HOME=t.tmp))
         try:
             wait('the paths aren\'t there', lambda: os.path.exists(ready))
             time.sleep(1)
