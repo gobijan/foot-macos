@@ -21,8 +21,11 @@ int footd_bridge(const char *socket_path);
  * footd on the other machine is replaced (installed anew) when its
  * level is lower, or it has none (see footd.c). 2: its machine's
  * ports (CONNECT and PORTS, which it answers itself; footd-ports.h).
+ * 3: nothing new to ask it for; it's for a machine to get a footd
+ * that doesn't keep what scrolled for as long as a session runs, and
+ * that starts without the bridge's descriptors.
  */
-#define FOOTD_BRIDGE_LEVEL 2
+#define FOOTD_BRIDGE_LEVEL 3
 
 /* This footd's executable (NULL: unknown) */
 char *footd_own_path(void);
