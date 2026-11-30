@@ -29,6 +29,14 @@
 #define CHANNEL_HIGH_WATER (1024 * 1024)
 #define CHANNEL_LOW_WATER (256 * 1024)
 
+/*
+ * What's still on its way when the other side is told to pause is a
+ * few megabytes at most (its STREAM_HIGH_WATER, and what ssh and the
+ * network hold). One that sends on to this is no footd: its stream
+ * ends, instead of this one's memory
+ */
+#define CHANNEL_LIMIT (64 * 1024 * 1024)
+
 /* The stream: no socket is read beyond this, until it's drained below the other */
 #define STREAM_HIGH_WATER (4 * 1024 * 1024)
 #define STREAM_LOW_WATER (1024 * 1024)
@@ -619,6 +627,11 @@ channel_message(struct session_mux *mux, uint32_t type, struct session_reader *r
         struct channel *ch = channel_find(mux, id);
         if (ch == NULL || ch->ended)
             return true;
+
+        if (ch->out_len + len > CHANNEL_LIMIT) {
+            LOG_ERR("channel %u: the other side doesn't stop sending", id);
+            return false;
+        }
 
         channel_append(ch, data, len);
         channel_written(ch, channel_flush(ch));

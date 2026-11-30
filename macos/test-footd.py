@@ -466,6 +466,7 @@ def test_remote(footd, tmp):
                 '        [ -x "$d/footd" ] || { echo "$m none" >&2; exit 3; }\n'
                 '        exec "$d/footd" --bridge --socket="$d/s.sock" --log-to-stderr ;;\n'
                 '    esac ;;\n'
+                'floodhost) exec "$TEST_PYTHON" "$TEST_LOGIN/flood.py" ;;\n'
                 # (Not there; installing it, the connection is lost before its end)
                 'shorthost)\n'
                 '    case $3 in\n'
@@ -486,12 +487,48 @@ def test_remote(footd, tmp):
                 'esac\n')
     os.chmod(ssh, 0o755)
 
+    # floodhost's "footd": what a window that isn't read can't take, and
+    # much more, whatever it's told (FLOW); then, how that ended
+    with open(os.path.join(login, 'flood.py'), 'w') as f:
+        f.write(f'''import os, signal, struct, sys
+def ended(how):
+    with open(os.path.join(os.environ['TEST_LOGIN'], 'flood'), 'w') as f:
+        f.write(how)
+    os._exit(0)
+signal.signal(signal.SIGTERM, lambda *_: ended('dropped'))
+inp, out = sys.stdin.buffer, sys.stdout.buffer
+channel = 0
+while True:
+    head = inp.read(8)
+    if len(head) < 8:
+        os._exit(0)
+    type, n = struct.unpack('<II', head)
+    payload = inp.read(n)
+    if type == {HELLO}:
+        out.write(struct.pack('<IIIiI', {WELCOME}, 12, {VERSION}, os.getpid(), 0))
+        out.flush()
+    elif type == 200:
+        channel = struct.unpack('<I', payload[:4])[0]
+    elif type == {CREATE}:
+        out.write(struct.pack('<II', {STARTED}, 20) + payload[:16] + struct.pack('<i', 1))
+        break
+chunk = 65536
+data = struct.pack('<IIII', 201, 8 + chunk, channel, chunk) + b'x' * chunk
+try:
+    for _ in range(96 * 1024 * 1024 // chunk):
+        out.write(data)
+    out.flush()
+except OSError:
+    ended('dropped')
+ended('taken')
+''')
+
     # A check (of a connection nothing came over for twice that long) times out after this
     check_timeout = .3
 
     path = os.path.join(tmp, 'l.sock')
     env = dict(os.environ, FOOTD_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
-               TEST_REMOTE=remote_path, TEST_PWREMOTE=pw_remote_path, TEST_NEWHOST=newhost, TEST_LOGIN=login, REMOTE_MARK='there', HOME=tmp,
+               TEST_REMOTE=remote_path, TEST_PWREMOTE=pw_remote_path, TEST_NEWHOST=newhost, TEST_LOGIN=login, TEST_PYTHON=sys.executable, REMOTE_MARK='there', HOME=tmp,
                FOOTD_CHECK_TIMEOUT=str(int(check_timeout * 1000)), FOOTD_LINGER='300', FOOTD_MIN_GAP='500')
     proc = subprocess.Popen([footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'],
                             env=env)
@@ -594,6 +631,21 @@ def test_remote(footd, tmp):
         sessions, _ = list_sessions(c)
         if sessions:
             raise Failure(f'remote: one that could not be created is left: {sessions}')
+
+        # One that sends on and on to a window that isn't read: the
+        # connection ends, not footd's memory
+        win, _ = create(c, 110, 12, ['/bin/sh', '-c', 'echo up'], host='floodhost')
+        flood = os.path.join(login, 'flood')
+        deadline = time.time() + TIMEOUT
+        while not os.path.exists(flood):
+            if time.time() > deadline or proc.poll() is not None:
+                raise Failure('remote: the flood: not ended')
+            time.sleep(.05)
+        with open(flood) as f:
+            if f.read() != 'dropped':
+                raise Failure('remote: footd took all that was sent for a window that is not read')
+        win.close()
+        c.send(KILL, u64(110) + u64(12))
 
         # Only a part of footd arrives there (it may run, as on Linux): not installed
         win, _ = create(c, 109, 11, ['/bin/sh', '-c', 'echo up'], host='shorthost', started=False)
