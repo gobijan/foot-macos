@@ -9,13 +9,13 @@ jobs:
   build:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install build tools
         run: brew install meson ninja bison
 
       - name: Cache subprojects
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: subprojects/packagecache
           key: subprojects-${{ hashFiles('subprojects/*.wrap') }}
@@ -26,8 +26,9 @@ jobs:
       - name: Build
         run: ninja -C build
 
+      # (As released: optimized. The sanitizers' job below runs them again)
       - name: Test
-        run: meson test -C build config --print-errorlogs
+        run: meson test -C build config sessions footd --print-errorlogs
 
       - name: Smoke test
         run: macos/smoke-test.py build/macos
@@ -43,16 +44,31 @@ jobs:
   sanitizers:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install build tools
         run: brew install meson ninja bison
 
       - name: Cache subprojects
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: subprojects/packagecache
           key: subprojects-${{ hashFiles('subprojects/*.wrap') }}
 
       - name: Build and test, with AddressSanitizer and UBSan
         run: make sanitize
+
+  # footd for the machines foot reaches over SSH: built and tested in a
+  # Debian container (macos/linux.sh), optimized and with sanitizers, on
+  # both of the architectures foot.app has it for
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and test footd
+        run: macos/linux.sh
