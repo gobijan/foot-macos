@@ -62,7 +62,7 @@ It asks for everything, and publishes nothing before the last question.
 2. suggests the version: the next `-macos.<n>` of the upstream version
    in `meson.build`,
 3. shows the release notes, the subjects of the commits since the
-   previous release, and offers to edit them (`$EDITOR`); write them
+   previous release, and offers to edit them (`$VISUAL`, `$EDITOR`); write them
    for the users, Sparkle's update window shows them,
 4. asks whether to publish, then tags `HEAD`,
 5. builds the universal `foot.app` with Sparkle, signs it with the

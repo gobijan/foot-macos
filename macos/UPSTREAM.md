@@ -33,7 +33,9 @@ macOS.
 ## How the port touches upstream files
 
 New code lives in `macos/`; the port's other own files are `.github/`,
-`Makefile`, `AGENTS.md` and `CLAUDE.md` (none of them exist upstream).
+`Makefile`, `AGENTS.md`, `CLAUDE.md`, and the wraps of what Homebrew
+doesn't have to build with (`subprojects/libxkbcommon.wrap`,
+`pixman.wrap`, `utf8proc.wrap`); none of them exist upstream.
 Upstream files are changed as little as possible, in one of four ways:
 
 1. **Not built on macOS, left untouched.** Upstream's Wayland backend
@@ -51,6 +53,8 @@ Upstream files are changed as little as possible, in one of four ways:
      `wayl_*()` functions need a macOS implementation.
    - `selection.c`, `selection.h`: the Wayland clipboard, primary
      selection and drag-and-drop code. macOS: `macos/selection-clipboard.c`.
+     (Outside of that: the auto scroll's timer is read with
+     `timerfd_read()`, as the timers in group 3.)
      What receives text there is upstream's, copied: its changes are to
      be mirrored. But for a dropped file's name (`decode_one_uri()`):
      upstream's quoting ends at a quote in the name, and control
@@ -68,20 +72,20 @@ Upstream files are changed as little as possible, in one of four ways:
    | `main.c` | `wayl_prepare_environment()`, `wayl_enable_new_windows()`, and `wayl_run()` instead of the `fdm_poll()` loop; `foot @ …` is `control_client()` (`macos/control.h`), first thing in `main()`; SIGUSR1/SIGUSR2 switch all windows' color theme (`wayl_theme_switch_all()`); the command line's overrides are kept (`wayl_keep_config_overrides()`, before `config_load()` takes them apart), for reloading the configuration (`macos/reload.m`). |
    | `input.c`, `input.h` | Wayland keyboard/pointer listeners became `input_key()`, `input_modifiers()`, `input_pointer_*()` etc, called by `macos/view.m`. Touch support removed. Key repeat comes from macOS. Upstream changes to the `keyboard_*`/`wl_pointer_*` listeners must be ported to the corresponding `input_*` function. `select-begin` with Shift (the selection override modifier) extends a selection there is, instead of starting a new one. `show-urls-launch` is `hints_show_open()` (`macos/hints.c`): the URLs, and the paths of files. |
    | `render.c`, `render.h` | `wl_surface_*()` → `wayl_surface_*()`; frame callbacks → `render_frame_callback()`; xcursor themes → `wayl_set_cursor()`; presentation timing removed; the single pixel overlay is a layer color; `tiocswinsz()` hands a persistent session's size to footd (`session_link_resize()`). |
-   | `terminal.c`, `terminal.h` | Timer FDs are read with `timerfd_read()` (kqueue timers, see `macos/timerfd.c`); the deferred shutdown uses a pipe (no eventfd); render workers use dispatch semaphores; font sizes use 72 DPI (points); the PTY slave is opened early (macOS quirk); scale = the window's backing scale factor; the font smoothing options are passed to fcft. The initial `TIOCSWINSZ` has the configured size, when it's in cells (footd's sessions: the window's), not 24x80: what runs in a session doesn't start with the wrong size. Persistent sessions (`macos/session.h`): `term_init()` gets footd's socket as `--pty`'s path (`/dev/fd/N`) from `session_link_new()`, the initial `TIOCSWINSZ` is only for a TTY, `term->session` is set there and freed in `term_destroy()`; `shell_integration_prepare()` right before `slave_spawn()` (`macos/shell-integration.h`; in footd on Linux too); a failed write to it in `fdm_ptmx()` (footd closed it) is `session_link_write_failed()`'s. `term_to_slave()` first calls `wayl_input_sent()` (`macos/view.m`, a stub in `macos/headless.c`): what's typed, for Shell > Send Input to All Splits. |
+   | `terminal.c`, `terminal.h` | Timer FDs are read with `timerfd_read()` (kqueue timers, see `macos/timerfd.c`); the deferred shutdown uses a pipe (no eventfd); render workers use dispatch semaphores; font sizes use 72 DPI (points); the PTY slave is opened early (macOS quirk); scale = the window's backing scale factor; the font smoothing options are passed to fcft. The initial `TIOCSWINSZ` has the configured size, when it's in cells (footd's sessions: the window's), not 24x80: what runs in a session doesn't start with the wrong size. Persistent sessions (`macos/session.h`): `term_init()` gets footd's socket as `--pty`'s path (`/dev/fd/N`) from `session_link_new()`, the initial `TIOCSWINSZ` is only for a TTY, `term->session` is set there and freed in `term_destroy()`; `shell_integration_prepare()` right before `slave_spawn()` (`macos/shell-integration.h`; in footd on Linux too); a failed write to it in `fdm_ptmx()` (footd closed it) is `session_link_write_failed()`'s. `term_to_slave()` first calls `wayl_input_sent()` (`macos/view.m`, a stub in `macos/headless.c`): what's typed, for Window > Send Input to All Splits. |
    | `ime.c`, `ime.h` | text-input-v3 listeners → `ime_enter()`, `ime_preedit()`, `ime_commit()`, `ime_done()` (fed by `NSTextInputClient`). |
    | `config.c`, `config.h` | Font patterns parsed without fontconfig (`macos/font-pattern.c`); `macos-option-as-alt`, `macos-font-smoothing`, `macos-font-smoothing-strength`, `macos-follow-appearance`, `macos-confirm-close`, `macos-split-animations` (on by default), `macos-focus-follows-mouse`, `macos-sessions` (on by default), `macos-shell-integration` (on by default), `macos-notify-on-command-finish`, `macos-remote-control` (on by default), `macos-pager` (a string: copied in `config_clone()`, freed in `config_free()`) and `macos-titlebar-style` (`tabs` by default), the quake terminal's `macos-quake-*`; the default colors (`macos/default-colors.c`); macOS default commands (`open`, `osascript`), `login-shell=yes` and `pad=8x8`. |
    | `cursor-shape.c`, `cursor-shape.h` | Wayland cursor-shape protocol mapping removed. |
    | `server.c` | No `SOCK_CLOEXEC`/`accept4()` on macOS; `footclient --quake` requests are handed to `wayl_quake()` (`macos/quake.m`), right before a terminal would be created. |
    | `client.c`, `client-protocol.h` | `footclient --quake[=ACTION]`: the action is in `client_data` (3 of its reserved bits), and the server's reply is the quake terminal's state, which is printed. |
    | `osc.c` | OSC 133;C and D tell the macOS layer that a command runs, and that it ended (`wayl_command_executed()`, `wayl_command_finished()` in `macos/notifications.m`, for `macos-notify-on-command-finish`; stubs in `macos/headless.c`). |
-   | `search.c` | `quirks.h` include removed. |
+   | `search.c` | `wayland-client.h` and `quirks.h` includes removed. |
    | `slave.c` | `slave_exec()` restores the open files limit before `exec()` (`macos/rlimits.h`: footd raises its own; also on Linux). `slave_spawn()` adds what makes zsh, bash and fish read foot's shell integration to the environment (`shell_integration_apply()`, `macos/shell-integration.h`; also on Linux), right after `SHELL` is set. |
 | `url-mode.c`, `url-mode.h` | `quirks.h` include removed; `urls_activate()` exposes `activate_url()`, for Cmd+click (`macos/hints.c`); `activate_url()` asks `hints_open_line()` first: a file's URL with a line number is opened in the editor; then `ports_open_url()` (`macos/ports.m`): in a window on another machine, a URL of that machine itself (`localhost`) is opened once its port is open here, with `urls_launch()`, which exposes `spawn_url_launcher_with_token()` for that. |
    | `notify.c`, `notify.h` | `notify_notify()` and `notify_close()` hand over to `wayl_notify()` and `wayl_notify_close()` (`macos/notifications.m`), and `notify_native_done()` is the end of a notification there; `notify_close()` doesn't `kill()` a PID of -1, i.e. every process. |
 | `box-drawing.c` | Rounded corners (`╭╮╯╰`) catch an out of range `sqrt()` with `isnan()` too: macOS' libm doesn't set `errno`. |
    | `fdm.h`, `shm.h` | Additions for run loop integration, and IOSurface buffers (`macos/fdm.c`, `macos/shm.c`). |
-   | `.gitignore` | The build directories (`/build/`, `/build-release/`, `/build-x86_64/`, and `-pgo` versions of the last two). |
+   | `.gitignore` | The build directories (`/build/`, `/build-release/`, `/build-x86_64/`, `-pgo` versions of the last two, and `/build-sanitize/`), and `/.cache/`. |
 
 4. **Upstream bugs, fixed in place.** Found while fuzzing the snapshots
    of persistent sessions (`meson test sessions`); each has a regression
@@ -146,5 +150,5 @@ To see the port's complete diff against upstream (with `--stat`, a
 summary):
 
 ```sh
-git diff master...main -- . ':!macos' ':!.github' ':!Makefile' ':!AGENTS.md' ':!CLAUDE.md'
+git diff master...main -- . ':!macos' ':!.github' ':!Makefile' ':!AGENTS.md' ':!CLAUDE.md' ':!subprojects/*.wrap'
 ```

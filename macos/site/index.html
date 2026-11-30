@@ -576,9 +576,9 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
         <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>↩</kbd></dt><dd>Zoom the focused split, and back</dd></div>
         <div><dt><kbd>⌃</kbd> <kbd>⇥</kbd></dt><dd>The next tab; with <kbd>⇧</kbd>, the previous one</dd></div>
         <div><dt><kbd>⌘</kbd> <kbd>K</kbd></dt><dd>Clear, keeping what you've typed</dd></div>
-        <div><dt><kbd>⌘</kbd> <kbd>,</kbd></dt><dd>Open foot.ini in $EDITOR</dd></div>
+        <div><dt><kbd>⌘</kbd> <kbd>,</kbd></dt><dd>Open foot.ini in your editor</dd></div>
         <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>,</kbd></dt><dd>Reload foot.ini, in the open windows too</dd></div>
-        <div><dt><kbd>⌘</kbd> click</dt><dd>Open a URL, a hyperlink, or a file (at its line, in $EDITOR); a server's <code>localhost</code> URL too</dd></div>
+        <div><dt><kbd>⌘</kbd> click</dt><dd>Open a URL, a hyperlink, or a file (at its line, in your editor); a server's <code>localhost</code> URL too</dd></div>
         <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>K</kbd></dt><dd>Connections to other machines</dd></div>
         <div><dt><kbd>⌥</kbd> <kbd>`</kbd></dt><dd>Quake terminal, from any app</dd></div>
       </dl>
@@ -619,7 +619,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
           </div>
           <div class="palette" id="palette">
             <input id="pal-in" readonly placeholder="Command, setting or theme" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" role="combobox" aria-label="Command palette" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
-            <ul id="pal-list" role="listbox" aria-label="Commands"><li aria-selected="true"><span>Show Quake Terminal</span><span></span></li><li><span>Split Right</span><span>⌘D</span></li><li><span>Split Down</span><span>⇧⌘D</span></li><li><span>Theme: Default Colors</span><span></span></li><li><span>Theme: nord</span><span></span></li><li><span>Settings: Font Size: 13 pt</span><span>✓</span></li><li><span>Settings: Cursor: Block</span><span>✓</span></li><li><span>Settings: Cursor: Beam</span><span></span></li></ul>
+            <ul id="pal-list" role="listbox" aria-label="Commands"><li aria-selected="true"><span>Show Quake Terminal</span><span></span></li><li><span>Split Right</span><span>⌘D</span></li><li><span>Split Down</span><span>⇧⌘D</span></li><li><span>Theme: Default Colors</span><span></span></li><li><span>Theme: Dark: nord</span><span></span></li><li><span>Settings: Font Size: 13 pt</span><span>✓</span></li><li><span>Settings: Cursor: Block</span><span>✓</span></li><li><span>Settings: Cursor: Beam</span><span></span></li></ul>
           </div>
         </div>
         <div class="demo-controls" hidden>
@@ -656,7 +656,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       </div>
       <div>
         <h3>One keyboard, all splits</h3>
-        <p>Shell &gt; Send Input to All Splits sends what you type or paste to every split of the window: the same command on several machines at once.</p>
+        <p>Window &gt; Send Input to All Splits sends what you type or paste to every split of the window: the same command on several machines at once.</p>
       </div>
       <div>
         <h3>Titles and blur</h3>
@@ -1303,7 +1303,11 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       if (panes.length > 1) add('Close Split', closeSplit, { keys: '⌘W' });
 
       add('Theme: Default Colors', pick(''));
-      for (const name of names) add('Theme: ' + name, pick(name), { checked: name === theme });
+      // As foot's: by the appearances a theme has colors for
+      for (const name of names) {
+        const kind = themes[name].d && themes[name].l ? 'Dark and Light' : themes[name].d ? 'Dark' : 'Light';
+        add(`Theme: ${kind}: ${name}`, pick(name), { checked: name === theme });
+      }
 
       for (const size of [9, 10, 11, 12, 13, 14, 15, 16, 18])
         setting(`Font Size: ${size} pt`, 'size', size, 'font');

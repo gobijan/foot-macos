@@ -299,7 +299,9 @@ int session_conn_take_fd(struct session_conn *conn);
 
 /*
  * Where footd listens: $FOOT_SESSIONS_SOCKET, or else in the user's
- * Application Support folder. malloc:ed.
+ * Application Support folder (the temporary folder, if that's too long
+ * a path for a socket); on Linux, in the state folder
+ * ($XDG_STATE_HOME/foot, ~/.local/state/foot). malloc:ed.
  */
 char *session_socket_path(void);
 

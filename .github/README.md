@@ -117,7 +117,7 @@ than that: `make pgo` before `make install` does the same (a window
 opens for a few seconds, processing the benchmark's workloads).
 
 `make` lists all commands: building and running the debug and release
-builds, tests, upstream syncs, CI. The Makefile is only a frontend for
+builds, tests, benchmarks, upstream syncs, releases. The Makefile is only a frontend for
 meson; without it:
 
 ```sh
@@ -138,7 +138,7 @@ frameworks.
 
 * `Cmd+C` / `Cmd+V` copy and paste, `Cmd+N` opens a new window (in the
   same process, and in the current window's working directory), `Cmd+,`
-  opens the configuration in `$EDITOR`, `Cmd+Shift+,` reloads it,
+  opens the configuration in your editor, `Cmd+Shift+,` reloads it,
   `Cmd+=` / `Cmd+-` / `Cmd+0` change the font size, `Cmd+Shift+O` shows
   URLs and files' paths to open (like foot's `Ctrl+Shift+O`), `Ctrl+Cmd+F` toggles fullscreen.
   foot's own key bindings (e.g. `Ctrl+Shift+C`) still work.
@@ -198,7 +198,7 @@ frameworks.
   one that's closed gets smaller and fades out, while the others make
   room, or take its place (not with Reduce Motion;
   `macos-split-animations=no` in `[main]` turns that off).
-* Shell > Send Input to All Splits: what's typed, or pasted, in one
+* Window > Send Input to All Splits: what's typed, or pasted, in one
   split goes to the window's (or tab's) others too, e.g. the same
   command on several machines, until it's switched off again. None is
   dimmed meanwhile. They get the same bytes, so they should be in the
@@ -219,8 +219,9 @@ frameworks.
   (`My\ File.txt`), or as `ls` lists it (up to four words with a space
   between them are looked for as one name; the longest there is a file
   of is it). A path with a line number (`macos/view.m:12:5`, or
-  Python's `"a.py", line 12`) is opened in `$EDITOR` at that line and
-  column, in a new window, as foot.ini is. The editor is told as it
+  Python's `"a.py", line 12`) is opened in your editor (`$VISUAL`, or
+  else `$EDITOR`, as your login shell has them; else `vi`) at that line
+  and column, in a new window, as foot.ini is. The editor is told as it
   takes it: Helix, Sublime Text and Zed `a.c:12:5`, VS Code and its
   kin `-g a.c:12:5`, Emacs, Kakoune and micro `+12:5`, nano `+12,5`,
   TextMate and Xcode's `xed` `-l 12`, and all others vi's `+12`. So is
@@ -250,7 +251,7 @@ frameworks.
   update could end it (the window is transparent without blur then).
 * `Cmd`+click opens a URL, a hyperlink (OSC 8), or the path of a file
   or folder there is, with `[url]`'s `launch` (a path with a line
-  number: in `$EDITOR`, at that line); the mouse pointer shows which
+  number: in your editor, at that line); the mouse pointer shows which
   text is one while `Cmd` is down.
 * Like other Mac apps, foot keeps running when its last window is
   closed, until `Cmd+Q`; the Dock icon opens a new window. Started from
@@ -431,8 +432,9 @@ is sent while the windows are idle.
   its color, and its name, or else its host (e.g. `🔵 Playground — ~`).
   The color is chosen in Connections, or else picked by the address
   (never red: e.g. for production machines).
-* foot runs `ssh -T HOST footd --bridge`: your SSH configuration and
-  keys (the agent) are used. One connection per machine, for all its
+* foot connects with your `ssh` (`ssh -T HOST`, which runs
+  `footd --bridge` there): your SSH configuration and keys (the agent)
+  are used. One connection per machine, for all its
   windows; once
   none is open there any more, it's closed (after half a minute: a
   window opened meanwhile uses it).
@@ -536,17 +538,19 @@ foot @ focus --id=$editor
   terminals of its own), it's for the focused terminal: the frontmost
   window's. `--focused` is that one in a terminal too; `--self` is
   never another one than the caller's (an error, elsewhere).
-* A program that isn't in the focused terminal doesn't take the
+* A program in a terminal that isn't the focused one doesn't take the
   keyboard from you: a split it opens isn't focused, a tab not
   selected, a window behind yours (so with `launch`, and what it `run`s
   of the menus). `foot @ focus` is how it gets to the front, e.g. when
   it's done. `launch --keep-focus` leaves the focus where it is from
-  the focused terminal too.
+  the focused terminal too, and from outside of foot's terminals (a
+  hotkey tool's script: what it opens is focused, as the menus' would
+  be).
 * `--match=FIELD:REGEX` is for the terminals whose `title`, `cwd`,
   `program` or `host` has a match of the regular expression (`^` and
-  `$` for all of it), or `id:ID`: all of them for `send-text` and
-  `set-title`, the first one (in `ls`' order, which they were opened
-  in) for the other commands. `ls --match` lists them.
+  `$` for all of it), or `id:ID`: all of them for `send-text`,
+  `set-title` and `close`, the first one (in `ls`' order, which they
+  were opened in) for the other commands. `ls --match` lists them.
 * `close` closes the terminals that are meant, as Close in the menus:
   with `macos-confirm-close`, foot asks first if something runs there.
   `--force` doesn't ask.
@@ -654,10 +658,10 @@ and its man pages: [foot(1)](../doc/foot.1.scd),
 [foot-ctlseqs(7)](../doc/foot-ctlseqs.7.scd). Wayland specific parts
 (compositors, fractional scaling, touchscreens) don't apply on macOS.
 The man pages are upstream's, with upstream's defaults. Those that are
-others here: `login-shell=yes`, `pad=8x8`, a font size of 13,
-`launch=open -- ${url}` in `[url]` (links open in the application
-that's the default for them), and notifications in Notification Center
-instead of with `notify-send`. The file that foot > Edit foot.ini…
+others here: `login-shell=yes`, `pad=8x8`, a font size of 13, the
+colors (see above), `launch=open -- ${url}` in `[url]` (links open in
+the application that's the default for them), and notifications in
+Notification Center instead of with `notify-send`. The file that foot > Edit foot.ini…
 creates has the defaults as they are here.
 
 ## Contributing

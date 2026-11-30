@@ -44,7 +44,7 @@ static const char usage[] =
     "                          terminal; --direction=right, down, left or up (a split);\n"
     "                          --cwd=DIR; --title=TITLE; --hold: stays when it exits;\n"
     "                          --keep-focus: the focus stays where it is (as it does\n"
-    "                          for a program that isn't in the focused terminal)\n"
+    "                          for a program in a terminal that isn't the focused one)\n"
     "  close                   closes the terminal, as the menus' Close (which asks\n"
     "                          first, if something runs in it; not with --force)\n"
     "  commands                what the menus (and the command palette) have\n"
@@ -56,7 +56,8 @@ static const char usage[] =
     "  --focused               the focused one, in a terminal too\n"
     "  --match=FIELD:REGEX     those whose title, cwd, program or host has a match of\n"
     "                          the regular expression (or id:ID): all of them for\n"
-    "                          send-text and set-title, the first one for the others\n";
+    "                          send-text, set-title and close, the first one for the\n"
+    "                          others\n";
 
 char *
 control_socket_path(void)

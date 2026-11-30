@@ -52,6 +52,7 @@ release: $(RELEASE_DIR)/build.ninja ## Build the optimized version and foot.app 
 
 .PHONY: pgo
 pgo: ## Like release, with profile guided optimization, as in releases (a window opens)
+	macos/footd-linux.sh $(RELEASE_DIR)/footd-linux
 	macos/pgo.sh $(RELEASE_DIR) $(RELEASE_OPTIONS)
 
 .PHONY: clean
