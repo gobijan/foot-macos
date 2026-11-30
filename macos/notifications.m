@@ -86,14 +86,33 @@ on_main_thread(void (^block)(void))
     CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
-static struct terminal *
-find_term(NSNumber *ptr)
+/*
+ * Whose a notification is: a number of the terminal's own. Not its
+ * address: a notification stays in Notification Center when its
+ * terminal is closed, and when foot quits, and the next terminal at
+ * that address would be brought to the front by a click on it.
+ */
+static uint64_t
+key_of(const struct terminal *term)
 {
-    if (ptr == nil || app_wayland() == NULL)
+    struct wl_window *win = term->window;
+    if (win == NULL)
+        return 0;
+
+    while (win->notify_key == 0)
+        arc4random_buf(&win->notify_key, sizeof(win->notify_key));
+    return win->notify_key;
+}
+
+static struct terminal *
+find_term(NSNumber *key)
+{
+    if (key == nil || key.unsignedLongLongValue == 0 || app_wayland() == NULL)
         return NULL;
 
     tll_foreach(app_wayland()->terms, it) {
-        if ((uintptr_t)it->item == ptr.unsignedLongLongValue)
+        const struct wl_window *win = it->item->window;
+        if (win != NULL && win->notify_key == key.unsignedLongLongValue)
             return it->item;
     }
     return NULL;
@@ -126,10 +145,10 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         ? (uint32_t)[action substringFromIndex:action_prefix.length].integerValue : 0;
     const pid_t id = [info[key_id] intValue];
     const bool focus = [info[key_focus] boolValue];
-    NSNumber *ptr = info[key_term];
+    NSNumber *key = info[key_term];
 
     on_main_thread(^{
-        struct terminal *term = find_term(ptr);
+        struct terminal *term = find_term(key);
         if (term == NULL)
             return;
 
@@ -162,15 +181,15 @@ identifier_of(const struct terminal *term, const char *id, uint32_t unique)
 {
     /* One with the same ID replaces it */
     return id != NULL
-        ? [NSString stringWithFormat:@"%p-%s", (const void *)term, id]
-        : [NSString stringWithFormat:@"%p-#%u", (const void *)term, unique];
+        ? [NSString stringWithFormat:@"%016llx-%s", (unsigned long long)key_of(term), id]
+        : [NSString stringWithFormat:@"%016llx-#%u", (unsigned long long)key_of(term), unique];
 }
 
 /* It's gone, without anyone having seen it */
 static void
-forget(NSNumber *ptr, pid_t id)
+forget(NSNumber *key, pid_t id)
 {
-    struct terminal *term = find_term(ptr);
+    struct terminal *term = find_term(key);
     if (term != NULL) {
         notify_native_done(term, id, false, 0);
         app_run_hooks();
@@ -302,13 +321,13 @@ wayl_notify(struct terminal *term, struct notification *notif, const char *title
         return false;
 
     const uint32_t id = next_id++;
-    NSNumber *ptr = @((uintptr_t)term);
+    NSNumber *key = @(key_of(term));
 
     UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
     content.title = title_str;
     content.body = body_str;
     content.categoryIdentifier = category_of(labels);
-    content.userInfo = @{key_term: ptr, key_id: @(id), key_focus: @(notif->focus)};
+    content.userInfo = @{key_term: key, key_id: @(id), key_focus: @(notif->focus)};
     if (!notif->muted)
         content.sound = [UNNotificationSound defaultSound];
 
@@ -370,12 +389,12 @@ wayl_notify(struct terminal *term, struct notification *notif, const char *title
 
                 LOG_WARN("failed to deliver a notification: %s",
                          add_error.localizedDescription.UTF8String);
-                on_main_thread(^{ forget(ptr, id); });
+                on_main_thread(^{ forget(key, id); });
             }];
             return;
         }
 
-        on_main_thread(^{ forget(ptr, id); });
+        on_main_thread(^{ forget(key, id); });
 
         /* Without an error, it's the user's decision */
         if (error == nil)
@@ -400,7 +419,7 @@ wayl_notify(struct terminal *term, struct notification *notif, const char *title
                 failed = true;
 
                 /* This one, and all others, use the command */
-                struct terminal *t = find_term(ptr);
+                struct terminal *t = find_term(key);
                 if (t == NULL)
                     return;
 
