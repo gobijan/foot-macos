@@ -37,7 +37,9 @@
 #define LOG_MODULE "fcft"
 #define LOG_ENABLE_DBG 0
 #include "log.h"
+#include "debug.h"
 #include "font-pattern.h"
+#include "macros.h"
 
 #define ALEN(v) (sizeof(v) / sizeof((v)[0]))
 
@@ -99,6 +101,7 @@ struct font_priv {
     struct {
         struct grapheme_entry **table;
         size_t size;   /* Power of two */
+        size_t count;
     } graphemes;
 };
 
@@ -1357,6 +1360,43 @@ grapheme_hash(size_t len, const uint32_t cps[static len])
     return hash;
 }
 
+/*
+ * With the lock for writing. The table has as many chains as entries,
+ * at least: looking one up is as short with thousands (emoji, letters
+ * with combining marks) as with a few.
+ */
+static void
+grapheme_cache_insert(struct font_priv *font, struct grapheme_entry *entry)
+{
+    if (font->graphemes.count >= font->graphemes.size) {
+        const size_t size = font->graphemes.size > 0 ? 2 * font->graphemes.size : 256;
+        struct grapheme_entry **table = calloc(size, sizeof(table[0]));
+
+        /* (Without memory for it: the chains get longer) */
+        if (table != NULL) {
+            for (size_t i = 0; i < font->graphemes.size; i++) {
+                for (struct grapheme_entry *e = font->graphemes.table[i], *next;
+                     e != NULL; e = next)
+                {
+                    next = e->next;
+                    e->next = table[e->hash & (size - 1)];
+                    table[e->hash & (size - 1)] = e;
+                }
+            }
+
+            free(font->graphemes.table);
+            font->graphemes.table = table;
+            font->graphemes.size = size;
+        }
+    }
+
+    struct grapheme_entry **head =
+        &font->graphemes.table[entry->hash & (font->graphemes.size - 1)];
+    entry->next = *head;
+    *head = entry;
+    font->graphemes.count++;
+}
+
 static struct fcft_grapheme *
 grapheme_cache_lookup(const struct font_priv *font, uint32_t hash,
                       size_t len, const uint32_t cps[static len])
@@ -1405,6 +1445,37 @@ grapheme_width(size_t len, const uint32_t cps[static len])
         return 2;
 
     return width > 0 ? width : 1;
+}
+
+UNITTEST
+{
+    /* Many more than the table has chains at first: all are found, and it has grown */
+    enum { COUNT = 3000 };
+    struct font_priv font = {0};
+    struct grapheme_entry *entries = calloc(COUNT, sizeof(entries[0]));
+    uint32_t (*cps)[2] = calloc(COUNT, sizeof(cps[0]));
+
+    for (uint32_t i = 0; i < COUNT; i++) {
+        cps[i][0] = 'a' + i % 26;
+        cps[i][1] = 0x300 + i / 26;
+        entries[i] = (struct grapheme_entry){
+            .hash = grapheme_hash(2, cps[i]), .len = 2, .cps = cps[i],
+            .grapheme = (struct fcft_grapheme *)&entries[i],
+        };
+        xassert(grapheme_cache_lookup(&font, entries[i].hash, 2, cps[i]) == NULL);
+        grapheme_cache_insert(&font, &entries[i]);
+    }
+
+    xassert(font.graphemes.count == COUNT);
+    xassert(font.graphemes.size >= COUNT);
+    for (uint32_t i = 0; i < COUNT; i++) {
+        xassert(grapheme_cache_lookup(&font, entries[i].hash, 2, cps[i]) ==
+                (struct fcft_grapheme *)&entries[i]);
+    }
+
+    free(font.graphemes.table);
+    free(entries);
+    free(cps);
 }
 
 const struct fcft_grapheme *
@@ -1481,18 +1552,8 @@ fcft_rasterize_grapheme_utf32(struct fcft_font *_font,
             free(entry->cps);
             free(entry);
             grapheme = existing;
-        } else {
-            if (font->graphemes.size == 0) {
-                font->graphemes.size = 256;
-                font->graphemes.table = calloc(
-                    font->graphemes.size, sizeof(font->graphemes.table[0]));
-            }
-
-            struct grapheme_entry **head =
-                &font->graphemes.table[hash & (font->graphemes.size - 1)];
-            entry->next = *head;
-            *head = entry;
-        }
+        } else
+            grapheme_cache_insert(font, entry);
     }
     pthread_rwlock_unlock(&font->lock);
 
