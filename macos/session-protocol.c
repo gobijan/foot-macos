@@ -252,7 +252,11 @@ has_word(const char *text, const char *word)
 bool
 session_prompt_is_one_time(const char *prompt)
 {
-    /* In lower case, without who's asked for ("user@host's password:"): names have words too */
+    /*
+     * In lower case, and without the names: who's asked for
+     * ("user@host's password:"), and what's quoted (a key's file, a
+     * user). Names have words too.
+     */
     char *text = xstrdup(prompt);
     for (char *word = text; *word != '\0';) {
         char *end = word + strcspn(word, " \t\r\n");
@@ -260,6 +264,16 @@ session_prompt_is_one_time(const char *prompt)
         for (char *p = word; p < end; p++)
             *p = name ? ' ' : (char)tolower((unsigned char)*p);
         word = end + strspn(end, " \t\r\n");
+    }
+    for (char *p = text; *p != '\0'; p++) {
+        /* (Not the apostrophe of "user's") */
+        const bool opens = strchr("'\"`", *p) != NULL &&
+            (p == text || !isalnum((unsigned char)p[-1]));
+        char *close = opens ? p + 1 + strcspn(p + 1, "'\"`") : NULL;
+        if (close != NULL && *close != '\0') {
+            memset(p, ' ', close + 1 - p);
+            p = close;
+        }
     }
 
     static const char *const once[] = {
@@ -269,8 +283,8 @@ session_prompt_is_one_time(const char *prompt)
     static const char *const kept[] = {"password", "passphrase"};
     static const char *const maybe[] = {"code", "token"};
 
-    /* "One-time password": not a password to keep; a key's passphrase is, whatever the key's name */
-    bool one_time = false, decided = false;
+    /* A key's passphrase is to keep; "One-time password" isn't a password to keep */
+    bool one_time = false, decided = strstr(text, "passphrase") != NULL;
     for (size_t i = 0; i < ALEN(once) && !decided; i++)
         one_time = decided = has_word(text, once[i]);
     for (size_t i = 0; i < ALEN(kept) && !decided; i++)
@@ -292,6 +306,11 @@ UNITTEST
         {"(bijan@example.com) Password: ", false},
         {"Enter passphrase for key '/Users/b/.ssh/id_ed25519': ", false},
         {"Enter passphrase for key '/Users/b/.ssh/code_token': ", false},
+        {"Enter passphrase for key '/Users/b/.ssh/id_otp': ", false},
+        {"Enter passphrase for key '/Users/b/.ssh/github-2fa': ", false},
+        {"Enter passphrase for key '/Users/b/one-time/id_ed25519': ", false},
+        {"Password for 'otp': ", false},
+        {"Enter PIN for 'verification': ", false},
         {"me@laptop's password: ", false},          /* (No "otp") */
         {"me@code-server's password: ", false},
         {"otp@2fa's password: ", false},

@@ -63,7 +63,7 @@ It asks for everything, and publishes nothing before the last question.
    in `meson.build`,
 3. shows the release notes, the subjects of the commits since the
    previous release, and offers to edit them (`$VISUAL`, `$EDITOR`); write them
-   for the users, Sparkle's update window shows them,
+   for the users, Sparkle's update window shows them (see below),
 4. asks whether to publish, then tags `HEAD`,
 5. builds the universal `foot.app` with Sparkle, signs it with the
    hardened runtime, notarizes and staples it, and zips it
@@ -74,6 +74,21 @@ It asks for everything, and publishes nothing before the last question.
 7. pushes the tag, and creates the GitHub release with both,
 8. updates the cask in gobijan/homebrew-tap (the first release creates
    that repository).
+
+### Release notes
+
+People read them in the update window, in a few seconds. So:
+
+- Short, simple sentences. One point for one change, one or two
+  sentences each.
+- What changes for the reader, in their words: what they see, type or
+  no longer have to do. Not how it works inside, and not why it was
+  wrong.
+- Only what someone notices. A handful of points; small fixes share
+  one ("Fixed: …").
+- Where something is no longer done (kept, sent, asked), say in the
+  same point what stays as it was. Otherwise it reads as if more was
+  taken away.
 
 If it fails, fix the cause and run `make publish` again: the tag is
 only pushed once `foot.app` is built and notarized, and the edited
