@@ -26,9 +26,12 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TIMEOUT = 180  # Seconds, for each step (the sanitizers on CI take a minute)
 
-# Sanitizer findings fail the test, not just print something
+# Sanitizer findings fail the test, not just print something; and a
+# foot that fails isn't a crash of the application's for macOS
+# (macos/quiet-crash.c)
 ENV = dict(
     os.environ,
+    FOOT_QUIET_CRASH='1',
     ASAN_OPTIONS='halt_on_error=1:detect_leaks=0',
     UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1:suppressions='
                   + os.path.join(ROOT, 'macos', 'ubsan.supp'),

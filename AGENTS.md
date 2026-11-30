@@ -40,7 +40,11 @@ itself with captions, not generated: 1080p, H.264, without sound.
 `.github/film.webp` is a frame of it with a play button: the README
 links to the film with it (GitHub shows no videos from a repository).
 
-Debug builds run foot's unit tests (`UNITTEST` blocks) at startup.
+Debug builds run foot's unit tests (`UNITTEST` blocks) at startup. A
+foot that's run to test something gets `FOOT_QUIET_CRASH=1`
+(`macos/quiet-crash.c`; the smoke tests and `make test` set it): a
+failed assertion ends it with an exit status then. Without it, macOS
+shows "foot quit unexpectedly" to whoever sits at the Mac, each time.
 
 Shell integration (`macos/shell-integration.c`): zsh, bash and fish are
 started so that they read foot's script for them

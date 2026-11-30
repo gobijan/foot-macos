@@ -65,7 +65,7 @@ clean: ## Remove all build directories (the next build configures them again)
 test: build ## Run foot's tests: the configuration, sessions, and the unit tests
 	$(MESON) test -C $(DEBUG_DIR) config sessions footd --print-errorlogs
 	@# Debug builds run foot's unit tests at startup
-	./$(DEBUG_DIR)/macos/foot --version
+	FOOT_QUIET_CRASH=1 ./$(DEBUG_DIR)/macos/foot --version
 
 .PHONY: smoke
 smoke: build ## Run foot for real, in windows: all smoke tests, or ARGS=splits for one

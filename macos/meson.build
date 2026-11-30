@@ -381,6 +381,7 @@ endif
 
 foot = executable(
   'foot',
+  'quiet-crash.c',  # The first one: see there
   '../async.c', '../async.h',
   '../box-drawing.c', '../box-drawing.h',
   '../config.c', '../config.h',
