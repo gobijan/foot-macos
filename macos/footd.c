@@ -1135,10 +1135,17 @@ remote_command(void)
         FOOTD_BRIDGE_LEVEL);
 }
 
-/* footd (stdin) to ~/.local/bin/footd, if it runs there */
+/*
+ * footd (stdin; %lld: its size) to ~/.local/bin/footd, if all of it
+ * arrived (a connection that's lost on the way ends it like its end,
+ * and the part that's there may well run), and it runs there
+ */
 static const char install_command[] =
     "sh -c 'umask 022; d=\"$HOME/.local/bin\"; mkdir -p \"$d\" && "
-    "cat >\"$d/footd.new\" && chmod 755 \"$d/footd.new\" && "
+    "cat >\"$d/footd.new\" && "
+    "{ [ $(($(wc -c <\"$d/footd.new\"))) -eq %lld ] || "
+    "{ echo \"only a part of footd arrived\" >&2; false; }; } && "
+    "chmod 755 \"$d/footd.new\" && "
     "\"$d/footd.new\" --bridge-level >/dev/null && mv -f \"$d/footd.new\" \"$d/footd\" || "
     "{ rm -f \"$d/footd.new\"; exit 1; }'";
 
@@ -2436,7 +2443,15 @@ remote_install(struct remote *r)
 
     const char *error = NULL;
     char *path = footd_for(r->install, &error);
-    const int fd = path != NULL ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+    int fd = path != NULL ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+
+    struct stat st;
+    if (fd >= 0 && fstat(fd, &st) < 0) {
+        error = strerror(errno);
+        close(fd);
+        fd = -1;
+    }
+
     if (fd < 0) {
         if (error == NULL)
             error = strerror(errno);
@@ -2458,7 +2473,9 @@ remote_install(struct remote *r)
     free(r->error);
     r->error = NULL;
     const int null = open("/dev/null", O_WRONLY | O_CLOEXEC);
-    r->installer = spawn_ssh(r, fd, null, install_command, &installer_exited);
+    char *command = xasprintf(install_command, (long long)st.st_size);
+    r->installer = spawn_ssh(r, fd, null, command, &installer_exited);
+    free(command);
     close(fd);
     if (null >= 0)
         close(null);

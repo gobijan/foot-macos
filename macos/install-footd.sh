@@ -30,7 +30,14 @@ esac
 docker info >/dev/null 2>&1 || { echo "install-footd.sh: Docker must run" >&2; exit 1; }
 "$root/macos/footd-linux.sh" "$dir"
 
+# (All of it, and one that runs there, before it replaces the one there)
+size=$(($(wc -c <"$dir/footd-linux-$arch")))
+
 echo "install-footd.sh: installing it on $host"
 ssh -o BatchMode=yes "$host" 'umask 022; d="$HOME/.local/bin"; mkdir -p "$d" &&
-    cat >"$d/footd.new" && chmod 755 "$d/footd.new" &&
-    mv -f "$d/footd.new" "$d/footd" && "$d/footd" --version' <"$dir/footd-linux-$arch"
+    cat >"$d/footd.new" &&
+    { [ $(($(wc -c <"$d/footd.new"))) -eq '"$size"' ] ||
+        { echo "only a part of footd arrived" >&2; false; }; } &&
+    chmod 755 "$d/footd.new" && "$d/footd.new" --version &&
+    mv -f "$d/footd.new" "$d/footd" || { rm -f "$d/footd.new"; exit 1; }' \
+    <"$dir/footd-linux-$arch"

@@ -457,12 +457,21 @@ def test_remote(footd, tmp):
                 'newhost)\n'
                 '    d=$TEST_NEWHOST\n'
                 '    case $3 in\n'
-                '    *footd.new*) cat >"$d/footd" && chmod 755 "$d/footd" && rm -f "$d/old" ;;\n'
+                # (The command itself, with that folder as the home directory)
+                '    *footd.new*) HOME="$d/home" eval "$3" &&\n'
+                '        cp -p "$d/home/.local/bin/footd" "$d/footd" && rm -f "$d/old" ;;\n'
                 '    *pkill*) rm "$d/footd" && pkill -f "$d/s.sock"; exit 0 ;;\n'
                 '    *)  m="footd-install: $(uname -s) $(uname -m)"\n'
                 '        [ -e "$d/old" ] && { echo "$m /old/footd" >&2; exit 3; }\n'
                 '        [ -x "$d/footd" ] || { echo "$m none" >&2; exit 3; }\n'
                 '        exec "$d/footd" --bridge --socket="$d/s.sock" --log-to-stderr ;;\n'
+                '    esac ;;\n'
+                # (Not there; installing it, the connection is lost before its end)
+                'shorthost)\n'
+                '    case $3 in\n'
+                '    *footd.new*) head -c $(($(wc -c <"$TEST_FOOTD") - 8)) |\n'
+                '        HOME="$TEST_NEWHOST/short" eval "$3" ;;\n'
+                '    *)  echo "footd-install: $(uname -s) $(uname -m) none" >&2; exit 3 ;;\n'
                 '    esac ;;\n'
                 'pwhost*)\n'
                 '    t=$TEST_LOGIN/$2.token\n'
@@ -585,6 +594,16 @@ def test_remote(footd, tmp):
         sessions, _ = list_sessions(c)
         if sessions:
             raise Failure(f'remote: one that could not be created is left: {sessions}')
+
+        # Only a part of footd arrives there (it may run, as on Linux): not installed
+        win, _ = create(c, 109, 11, ['/bin/sh', '-c', 'echo up'], host='shorthost', started=False)
+        win.read_until(b"footd isn't on shorthost")
+        win.write(b'\r')
+        win.read_until(b'failed to install footd on shorthost: only a part of footd arrived')
+        if os.listdir(os.path.join(newhost, 'short', '.local', 'bin')):
+            raise Failure('remote: a part of footd was installed')
+        win.close()
+        c.send(KILL, u64(109) + u64(11))
 
         # footd isn't there: the window asks, and Enter installs it (this one: a machine like this)
         win, _ = create(c, 104, 6, ['/bin/sh', '-c', 'echo up; read x'], host='newhost', started=False)
