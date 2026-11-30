@@ -26,6 +26,13 @@ apt-get install -y -qq --no-install-recommends \
     zsh fish >/dev/null
 useradd -m build
 
+# A copy of the sources: meson downloads the subprojects that are
+# missing (in a new clone) to where the sources are, and those are read
+# only here. (No apostrophes: this is a quoted script)
+mkdir /tmp/src
+tar -C /src --exclude="./build*" --exclude=./.cache -cf - . | tar -C /tmp/src -xf -
+git config --global --add safe.directory /tmp/src
+
 for variant in release sanitize; do
     case $variant in
     release)  options="--buildtype=release" ;;
@@ -33,7 +40,7 @@ for variant in release sanitize; do
     esac
 
     echo "linux.sh: $variant"
-    meson setup /tmp/$variant /src $options >/tmp/$variant.log 2>&1 || {
+    meson setup /tmp/$variant /tmp/src $options >/tmp/$variant.log 2>&1 || {
         tail -30 /tmp/$variant.log
         exit 1
     }

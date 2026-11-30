@@ -46,8 +46,13 @@ for arch in x86_64 aarch64; do
         -v "$root":/src:ro -v "$out":/out alpine:3.22 sh -c '
 set -eu
 apk add --no-cache build-base meson ninja pkgconf python3 bison linux-headers git >/dev/null
-git config --global --add safe.directory /src
-meson setup /tmp/build /src --buildtype=release -Dtests=false \
+# A copy of the sources: meson downloads the subprojects that are
+# missing (in a new clone) to where the sources are, and those are read
+# only here. (No apostrophes: this is a quoted script)
+mkdir /tmp/src
+tar -C /src --exclude="./build*" --exclude=./.cache -cf - . | tar -C /tmp/src -xf -
+git config --global --add safe.directory /tmp/src
+meson setup /tmp/build /tmp/src --buildtype=release -Dtests=false \
     -Ddefault_library=static -Dprefer_static=true -Dc_link_args=-static >/tmp/build.log 2>&1 || {
     tail -30 /tmp/build.log
     exit 1
