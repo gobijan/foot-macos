@@ -484,6 +484,14 @@ new_tab(const char *cwd)
     NSWindow *window = NSApp.mainWindow != nil
         ? NSApp.mainWindow : NSApp.orderedWindows.firstObject;
 
+    /*
+     * The tab that's selected there: the windows' order is the window
+     * server's, and may still have the tab that was selected before
+     * (the new one went after that, not after the one that's shown)
+     */
+    if (window.tabGroup.selectedWindow != nil)
+        window = window.tabGroup.selectedWindow;
+
     /* Not the quake terminal, nor e.g. Sparkle's window */
     if ([window.contentView isKindOfClass:[FootSplitView class]] &&
         window.tabbingMode != NSWindowTabbingModeDisallowed)
