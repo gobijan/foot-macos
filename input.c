@@ -2969,7 +2969,6 @@ wl_pointer_button(void *data, struct wl_pointer *wl_pointer,
     struct wayland *wayl = seat->wayl;
     struct terminal *term = seat->mouse_focus;
 
-    seat->pointer.serial = serial;
     seat->pointer.hidden = false;
 
     xassert(term != NULL);
@@ -3147,7 +3146,7 @@ wl_pointer_button(void *data, struct wl_pointer *wl_pointer,
                 xdg_toplevel_show_window_menu(
                     win->xdg_toplevel,
                     seat->wl_seat,
-                    seat->pointer.serial,
+                    serial,
                     seat->mouse.x + info.x, seat->mouse.y + info.y);
             }
         }
