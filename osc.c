@@ -580,6 +580,7 @@ IGNORE_WARNING("-Wpedantic")
 static bool
 verify_kitty_id_is_valid(const char *id)
 {
+    // 420+ bytes
     const size_t len = strlen(id);
 
     for (size_t i = 0; i < len; i++) {
@@ -748,13 +749,13 @@ kitty_notification(struct terminal *term, char *string)
 
                 const char *terminator = term->vt.osc.bel ? "\a" : "\033\\";
 
-                char reply[512];
-                size_t n = xsnprintf(
-                    reply, sizeof(reply),
+                char *reply = xasprintf(
                     "\033]99;i=%s:p=?;p=%s:a=%s:o=%s:u=%s:c=1:w=1:s=system,silent,error,warn,warning,info,question%s",
-                    reply_id, p_caps, a_caps, when_caps, u_caps, terminator);
+                    reply_id, p_caps, a_caps, when_caps, u_caps, terminator
+                );
+                term_to_slave(term, reply, strlen(reply));
 
-                term_to_slave(term, reply, n);
+                free(reply);
                 goto out;
             }
             break;
