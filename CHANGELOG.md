@@ -101,6 +101,8 @@
   original instance ([#1622][1622]).
 * High CPU usage after an escape sequence forced a refresh of the
   margins ([#2511][2511]).
+* Crash when processing a kitty notification query with a very long
+  notification ID.
 
 [2432]: https://codeberg.org/dnkl/foot/pulls/2432
 [2467]: https://codeberg.org/dnkl/foot/issues/2467
