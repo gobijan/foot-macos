@@ -336,9 +336,21 @@ struct wl_window {
     /* For Notification Center (macos/notifications.m): whose a notification is; 0: none yet */
     uint64_t notify_key;
 
+    /*
+     * What ran in it has exited, with this status (as a shell has it:
+     * 128 and the signal's number, if one ended it). The pane is still
+     * there with --hold (foot @ ls, wait)
+     */
+    bool exited;
+    int exit_code;
+
     /* Since when the shell's command runs (wayl_command_executed()) */
     bool command_running;
     struct timespec command_started;
+
+    /* What its programs say about themselves (macos/status.h) */
+    struct status *status;
+    int status_told;  /* The state (status_state) the user was last told of */
 
     /* The quake terminal's panel (macos/quake.m) */
     bool quake;
@@ -571,6 +583,17 @@ bool wayl_win_ring_bell(const struct wl_window *win);
 void wayl_command_executed(struct terminal *term);
 void wayl_command_finished(struct terminal *term, const char *status);
 
+/*
+ * What a terminal's programs say about themselves (macos/status.c, for
+ * foot and footd): an OSC 7501 report ('report': what follows the
+ * number), an OSC 9 that's ConEmu's ('string': from its number on;
+ * 4: progress), the shell's prompt (OSC 133;A), and a full reset (RIS).
+ */
+void wayl_program_status(struct terminal *term, const char *report);
+void wayl_progress(struct terminal *term, const char *string);
+void wayl_prompt(struct terminal *term);
+void wayl_hard_reset(struct terminal *term);
+
 /* Requests a frame callback, i.e. a call to render's frame handler
  * at the next display refresh */
 void wayl_win_request_frame(struct wl_window *win);
@@ -590,6 +613,25 @@ void wayl_for_each_input_target(struct terminal *term,
  * the programs) is for those too (macos/view.m)
  */
 void wayl_input_sent(struct terminal *term, const void *data, size_t len);
+
+/*
+ * fdm_client_terminated()'s: what runs in a terminal has exited, with
+ * waitpid()'s 'status' (not a session's: its program is footd's, which
+ * says so itself; control_session_ended()). And fdm_ptmx()'s: the
+ * terminal's PTY (a session's: footd's socket) is at its end; all of
+ * its output is there. For foot @ wait (macos/control.m); footd keeps
+ * the status for its window (macos/headless.h).
+ */
+void wayl_program_exited(struct terminal *term, int status);
+void wayl_pty_closed(struct terminal *term);
+
+/*
+ * OSC 7's: the terminal's working directory is another; and
+ * term_bell()'s: a program rang the bell (whatever that's set to do).
+ * For foot @ events (macos/control.m).
+ */
+void wayl_cwd_changed(struct terminal *term);
+void wayl_bell(struct terminal *term);
 void wayl_win_set_app_id(struct wl_window *win, const char *app_id);
 void wayl_win_set_fullscreen(struct wl_window *win, bool fullscreen);
 void wayl_win_set_maximized(struct wl_window *win, bool maximized);

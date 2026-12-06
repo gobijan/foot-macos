@@ -13,6 +13,7 @@
  */
 
 #include "snapshot.h"
+#include "status.h"
 
 #include <stdarg.h>
 #include <stdint.h>
@@ -1530,6 +1531,11 @@ snapshot_create(const struct terminal *term, size_t *len)
     /* The pen: attributes, and the link being printed */
     set_pen(&b, &e.pen, term->vt.attrs, &term->vt.underline);
     set_uri(&b, &e.pen, term->vt.osc8.uri, term->vt.osc8.id);
+
+    /* Last: the prompts above (OSC 133;A) end what worked */
+    char *status = status_snapshot(term);
+    put_str(&b, status);
+    free(status);
 
     *len = b.len;
     return b.data != NULL ? b.data : xstrdup("");

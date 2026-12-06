@@ -5,6 +5,7 @@
 #define LOG_MODULE "tabs"
 #define LOG_ENABLE_DBG 0
 #include "log.h"
+#include "status.h"
 #include "terminal.h"
 
 /*
@@ -12,6 +13,12 @@
  *
  * - Each tab shows the shortcut that selects it (Cmd+1 to Cmd+8, and
  *   Cmd+9 the last one; view.m), as Ghostty's.
+ *
+ * - Before it, what its terminals' programs say about themselves
+ *   (status.h): a dot if one waits for the user, a check mark if one is
+ *   done, a cross if one failed, and how far one is that works (a
+ *   circle that fills). Nothing of it moves: no animation runs while
+ *   foot is idle.
  *
  * - With macos-titlebar-style=tabs (the default), the tab bar is in the
  *   titlebar, next to the window's buttons, and the titlebar has the
@@ -27,6 +34,7 @@
 @interface FootWindow : NSWindow <NSToolbarDelegate>
 - (instancetype)initWithContentRect:(NSRect)rect titlebarTabs:(BOOL)titlebar_tabs;
 - (void)relabel;
+- (void)setStatus:(enum status_state)state progress:(int)progress toolTip:(NSString *)tip;
 - (void)setTitlebarColor:(NSColor *)color;
 @end
 
@@ -117,6 +125,10 @@ find_superview(NSView *view, NSString *name)
     NSTextField *_shortcut;
     id _shortcutObserver;
 
+    /* What its terminals' programs say (the most urgent of it) */
+    enum status_state _status;
+    int _progress;
+
     /* macos-titlebar-style=tabs */
     BOOL _titlebarTabs;
     FootTitleLabel *_titleLabel;
@@ -193,12 +205,62 @@ find_superview(NSView *view, NSString *name)
             text = @"⌘9";
     }
 
-    if (![_shortcut.stringValue isEqualToString:text])
-        _shortcut.stringValue = text;
-
     NSColor *color = self.isKeyWindow ? NSColor.labelColor : NSColor.secondaryLabelColor;
-    if (_shortcut.textColor != color)
-        _shortcut.textColor = color;
+
+    /* The status, before it (tabs only: a window alone has no place for it) */
+    NSString *sign = nil;
+    NSColor *sign_color = color;
+    if (tabs.count > 1) {
+        switch (_status) {
+        case STATUS_BLOCKED:
+            sign = @"●";
+            sign_color = NSColor.systemOrangeColor;
+            break;
+        case STATUS_ERROR:
+            sign = @"✕";
+            sign_color = NSColor.systemRedColor;
+            break;
+        case STATUS_DONE:
+            sign = @"✓";
+            sign_color = NSColor.systemGreenColor;
+            break;
+        case STATUS_WORKING:
+            sign = _progress < 0 ? @"◌" : _progress < 25 ? @"○" : _progress < 50 ? @"◔"
+                 : _progress < 75 ? @"◑" : _progress < 100 ? @"◕" : @"●";
+            break;
+        case STATUS_IDLE:
+        case STATUS_NONE:
+            break;
+        }
+    }
+
+    NSMutableAttributedString *label = [[NSMutableAttributedString alloc] init];
+    NSFont *font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    if (sign != nil) {
+        [label appendAttributedString:[[NSAttributedString alloc]
+            initWithString:text.length > 0 ? [sign stringByAppendingString:@" "] : sign
+                attributes:@{NSForegroundColorAttributeName: sign_color,
+                             NSFontAttributeName: font}]];
+    }
+    [label appendAttributedString:[[NSAttributedString alloc]
+        initWithString:text
+            attributes:@{NSForegroundColorAttributeName: color, NSFontAttributeName: font}]];
+
+    if (![_shortcut.attributedStringValue isEqualToAttributedString:label])
+        _shortcut.attributedStringValue = label;
+}
+
+- (void)setStatus:(enum status_state)state progress:(int)progress toolTip:(NSString *)tip
+{
+    if (!(tip == _shortcut.toolTip || [tip isEqualToString:_shortcut.toolTip]))
+        _shortcut.toolTip = tip;
+
+    if (state == _status && progress == _progress)
+        return;
+
+    _status = state;
+    _progress = progress;
+    [self relabel];
 }
 
 - (void)becomeKeyWindow
@@ -645,6 +707,13 @@ NSWindow *
 tabs_window_create(NSRect content_rect, bool titlebar_tabs)
 {
     return [[FootWindow alloc] initWithContentRect:content_rect titlebarTabs:titlebar_tabs];
+}
+
+void
+tabs_window_set_status(NSWindow *window, int state, int progress, NSString *tip)
+{
+    if ([window isKindOfClass:[FootWindow class]])
+        [(FootWindow *)window setStatus:state progress:progress toolTip:tip];
 }
 
 void

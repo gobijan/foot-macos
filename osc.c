@@ -455,6 +455,7 @@ osc_set_pwd(struct terminal *term, char *string)
         LOG_DBG("OSC7: pwd: %s", path);
         free(term->cwd);
         term->cwd = path;
+        wayl_cwd_changed(term);
     } else
         free(path);
 
@@ -1376,6 +1377,9 @@ osc_dispatch(struct terminal *term)
             strtoul(string, &end, 10);
             if (end == sep && errno == 0) {
                 /* Ignore ConEmu/Windows Terminal escape */
+#if defined(__APPLE__) || defined(FOOT_HEADLESS)
+                wayl_progress(term, string);
+#endif
                 break;
             }
         }
@@ -1599,6 +1603,12 @@ osc_dispatch(struct terminal *term)
         break;
     }
 
+#if defined(__APPLE__) || defined(FOOT_HEADLESS)
+    case 7501:
+        wayl_program_status(term, string);
+        break;
+#endif
+
     case 133:
         /*
          * Shell integration; see
@@ -1617,6 +1627,9 @@ osc_dispatch(struct terminal *term)
                     term->grid->cursor.point.col);
 
             term->grid->cur_row->shell_integration.prompt_marker = true;
+#if defined(__APPLE__) || defined(FOOT_HEADLESS)
+            wayl_prompt(term);
+#endif
             break;
 
         case 'B':

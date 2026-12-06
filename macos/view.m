@@ -19,6 +19,7 @@
 #include "shm.h"
 #include "terminal.h"
 #include "url-mode.h"
+#import "upload.h"
 #include "hints.h"
 #include "cursor-click.h"
 
@@ -144,7 +145,9 @@ utf8_offset(NSString *str, NSUInteger idx)
     _consumedKeys = [NSMutableSet set];
     _urlCursorCol = -1;
 
-    [self registerForDraggedTypes:@[NSPasteboardTypeFileURL, NSPasteboardTypeString]];
+    /* (Pictures: for a terminal on another machine, upload.h) */
+    [self registerForDraggedTypes:@[NSPasteboardTypeFileURL, NSPasteboardTypeString,
+                                    NSPasteboardTypePNG, NSPasteboardTypeTIFF]];
 
     _displayLink = [self displayLinkWithTarget:self selector:@selector(frameTick:)];
     _displayLink.paused = YES;
@@ -545,6 +548,10 @@ wayl_input_sent(struct terminal *term, const void *data, size_t len)
             [self keyDown:event];
             return YES;
         }
+
+        /* A key foot.ini gave to a menu item is that item's (Cmd+3 too) */
+        if ((flags & NSEventModifierFlagCommand) && shortcuts_perform(event, self))
+            return YES;
 
         if (flags == NSEventModifierFlagCommand && [self selectTab:event])
             return YES;
@@ -1018,6 +1025,11 @@ wayl_input_sent(struct terminal *term, const void *data, size_t len)
         return NO;
 
     NSPasteboard *pb = info.draggingPasteboard;
+
+    /* On another machine: files (and a picture) are copied there, and are those */
+    if (upload_from(term, pb))
+        return YES;
+
     NSArray<NSURL *> *urls = [pb readObjectsForClasses:@[[NSURL class]]
                                                options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
 

@@ -255,6 +255,18 @@ foreach shell, script : {
   )
 endforeach
 
+# For agents: the skill foot > Set Up foot for Agents… writes
+# (agents.m), and the guide `foot @ skill` prints (control-client.c)
+agents_files = []
+foreach name, file : {'skill': 'agents/SKILL.md', 'guide': 'agents/guide.md'}
+  agents_files += custom_target(
+    'generate_agents_' + name,
+    input: files(file),
+    output: 'agents-@0@.h'.format(name),
+    command: [python, files('embed-file.py'), '@INPUT@', '@OUTPUT@', 'agents_' + name]
+  )
+endforeach
+
 generate_srgb_funcs = files('../scripts/srgb.py')
 srgb_funcs = custom_target(
   'generate_srgb_funcs',
@@ -335,6 +347,7 @@ footd_core = static_library(
   'rlimits.c', 'rlimits.h',
   'shell-integration.c', 'shell-integration.h', shell_integration_scripts,
   'snapshot.c', 'snapshot.h',
+  'status.c', 'status.h',
   dependencies: [math, threads, pixman, xkb, utf8proc, tllist],
   link_with: [pgolib, tokenize],
 )
@@ -351,8 +364,11 @@ footd = executable(
   'footd',
   'footd.c',
   'footd-askpass.c',
+  'agents-install.c', 'agents-install.h',
+  'control-client.c', 'control.h', agents_files,
   'footd-bridge.c', 'footd-bridge.h',
   'footd-ports.c', 'footd-ports.h',
+  'footd-upload.c', 'footd-upload.h',
   'session-mux.c', 'session-mux.h',
   version,
   link_with: [footd_core, session_protocol],
@@ -413,12 +429,16 @@ foot = executable(
   'window.m',
   'close.m',
   'control.m', 'control-client.c', 'control.h',
+  'send-key.c',
+  'agents.m', 'agents-install.c', 'agents-install.h', agents_files,
   'hints.c', 'hints.h',
   'connections.m',
   'palette.m',
   'ports.m', 'ports.h',
+  'upload.m', 'upload.h',
   'login.m',
-  'notifications.m',
+  'notifications.m', 'notify-detached.m',
+  'status.c', 'status.h', 'status-view.m',
   'view.m', 'view.h',
   'split-view.m', 'split-view.h',
   'tabs.m',
@@ -436,6 +456,7 @@ foot = executable(
   'hotkey.m',
   'themes.m',
   'settings.m',
+  'shortcuts.m',
   'reload.m',
   'updates.m',
   'default-colors.c', 'default-colors.h',

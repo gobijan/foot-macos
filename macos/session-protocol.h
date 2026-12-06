@@ -69,6 +69,19 @@ enum session_msg_type {
     SESSION_MSG_UNFORWARD,   /* str host, u32 port: no longer */
     SESSION_MSG_PORTS,       /* u64 request, str host: LISTENING answers (to footd
                                 --bridge too, over its stream: without the host) */
+    SESSION_MSG_SEEN,        /* u64 id, u64 token: the user has seen what its programs
+                                said was done, or failed (macos/status.h): it isn't
+                                in the next window's snapshot (a footd that doesn't
+                                know the message ignores it) */
+    SESSION_MSG_STATUS,      /* u64 id, u64 token, str report: an OSC 7501 report for
+                                its terminal that didn't come from its programs
+                                (foot @ status): footd's terminal has it too */
+    SESSION_MSG_UPLOAD,      /* u64 request, str host, str name, blob data, u8 last:
+                                a file for that machine (what's dropped on a window
+                                of its; footd-upload.h), in pieces. Its name: with
+                                the first one. last 1: that's all of it; 2: it's not
+                                to be kept. UPLOADED answers each piece (to footd
+                                --bridge too, over its stream: without the host) */
 
     /* footd -> window */
     SESSION_MSG_WELCOME = 100,  /* u32 version, i32 pid, u32 features (optional) */
@@ -95,6 +108,31 @@ enum session_msg_type {
                                    {u32 port, str program (empty: unknown), u8 the
                                    user's own} * count: the TCP ports programs
                                    listen on there; to PORTS */
+    SESSION_MSG_ENDED,          /* u64 id, u64 token (the window's that was attached
+                                   last), i32 exit code: what ran in the session has
+                                   exited (its window's socket is closed next); for a
+                                   client with SESSION_CLIENT_ENDED */
+    SESSION_MSG_UPLOADED,       /* u64 request, u8 done, str path, str error (empty:
+                                   none): a piece of an UPLOAD is written; done: all
+                                   of it, the file is at that path there. With an
+                                   error, nothing of it is kept */
+
+    /*
+     * foot @ COMMAND, from a program in a session (on another machine,
+     * there's no foot to ask but through footd: control-client.c).
+     * footd passes it on to who has the session's window (a client with
+     * SESSION_CLIENT_COMMAND: foot; or the footd of the machine the
+     * window is on, through its bridge), with a number of its own, and
+     * the answers back. Each footd on the way only passes on what's
+     * asked for a session of the one who asks.
+     */
+    SESSION_MSG_COMMAND = 150,  /* u64 request, u64 session (the one it's called in),
+                                   strv argv, blob data: as control.h's request;
+                                   COMMANDED answers */
+    SESSION_MSG_COMMANDED,      /* u64 request, u8 last, i32 exit status, blob output,
+                                   str error. Not the last: more of its output
+                                   follows (foot @ events) */
+    SESSION_MSG_CANCEL,         /* u64 request: who asked is gone (it waited) */
 
     /*
      * Over a stream (footd --bridge), both ways: the windows' sockets, as
@@ -133,9 +171,14 @@ enum session_msg_type {
 #define SESSION_FEATURE_UNINSTALL (1u << 1)  /* UNINSTALL */
 #define SESSION_FEATURE_WATCH (1u << 2)      /* WATCH */
 #define SESSION_FEATURE_PORTS (1u << 3)      /* FORWARD, UNFORWARD, PORTS */
+#define SESSION_FEATURE_ENDED (1u << 4)      /* ENDED */
+#define SESSION_FEATURE_COMMAND (1u << 5)    /* COMMAND */
+#define SESSION_FEATURE_UPLOAD (1u << 6)     /* UPLOAD */
 
 /* HELLO's client features */
 #define SESSION_CLIENT_ASK (1u << 0)         /* It answers ASK */
+#define SESSION_CLIENT_ENDED (1u << 1)       /* It's told ENDED */
+#define SESSION_CLIENT_COMMAND (1u << 2)     /* It answers COMMAND (foot: its windows) */
 
 /* REMOTES: how footd's connection to another machine is */
 enum session_remote_state {

@@ -35,9 +35,8 @@
 }
 @end
 
-/* As the menus show it, e.g. ⇧⌘P */
-static NSString *
-shortcut(NSMenuItem *item)
+NSString *
+palette_shortcut(NSMenuItem *item)
 {
     NSString *key = item.keyEquivalent;
     if (key.length == 0)
@@ -71,6 +70,33 @@ shortcut(NSMenuItem *item)
             mods & NSEventModifierFlagOption ? @"⌥" : @"",
             mods & NSEventModifierFlagShift ? @"⇧" : @"",
             mods & NSEventModifierFlagCommand ? @"⌘" : @"", name];
+}
+
+NSString *
+palette_title(NSMenuItem *item)
+{
+    /* The submenus it's in, from the menu bar's menu down: as collect() goes */
+    NSMutableArray<NSMenuItem *> *parents = [NSMutableArray array];
+    for (NSMenu *menu = item.menu;
+         menu.supermenu != nil && menu.supermenu != NSApp.mainMenu;
+         menu = menu.supermenu)
+    {
+        const NSInteger index = [menu.supermenu indexOfItemWithSubmenu:menu];
+        if (index < 0)
+            break;
+        [parents insertObject:[menu.supermenu itemAtIndex:index] atIndex:0];
+    }
+
+    NSString *prefix = nil;
+    BOOL path = NO;
+    for (NSMenuItem *parent in parents) {
+        prefix = prefix == nil ? parent.title
+            : path ? [NSString stringWithFormat:@"%@: %@", prefix, parent.title] : prefix;
+        path = path || parent.tag == MENU_TAG_PATH || parent.tag == MENU_TAG_TITLES;
+    }
+
+    return prefix != nil && ![item.title hasPrefix:prefix]
+        ? [NSString stringWithFormat:@"%@: %@", prefix, item.title] : item.title;
 }
 
 /*
@@ -114,9 +140,12 @@ target_from(NSResponder *first, NSMenuItem *item)
     return target;
 }
 
-/* 'first': the terminal's view (foot @, control.m); nil: the key window's */
+/*
+ * 'first': the terminal's view (foot @, control.m); nil: the key
+ * window's. 'all': those that can't be chosen now too (without a target)
+ */
 static void
-collect(NSMenu *menu, NSString *prefix, BOOL path, NSResponder *first,
+collect(NSMenu *menu, NSString *prefix, BOOL path, NSResponder *first, BOOL all,
         NSMutableArray<FootCommand *> *commands, NSMutableArray<FootCommand *> *last)
 {
     /* Some are filled when they're opened */
@@ -124,6 +153,9 @@ collect(NSMenu *menu, NSString *prefix, BOOL path, NSResponder *first,
     if ([delegate respondsToSelector:@selector(menuNeedsUpdate:)])
         [delegate menuNeedsUpdate:menu];
     [menu update];
+
+    /* (Their keys, if foot.ini has some: they're new items each time) */
+    shortcuts_menu_filled(menu);
 
     for (NSMenuItem *item in menu.itemArray) {
         if (item.separatorItem || item.hidden || item.alternate)
@@ -135,27 +167,29 @@ collect(NSMenu *menu, NSString *prefix, BOOL path, NSResponder *first,
                     : path ? [NSString stringWithFormat:@"%@: %@", prefix, item.title] : prefix;
                 const BOOL tagged = item.tag == MENU_TAG_PATH;
                 collect(item.submenu, title, path || tagged || item.tag == MENU_TAG_TITLES, first,
-                        tagged ? last : commands, last);
+                        all, tagged ? last : commands, last);
             }
             continue;
         }
 
-        if (item.action == NULL || item.action == @selector(showCommandPalette:))
+        if (item.action == NULL || (!all && item.action == @selector(showCommandPalette:)))
             continue;
 
         /* (The menu enables its items for the key window) */
         id target;
-        if (first != nil)
+        if (all)
+            target = nil;
+        else if (first != nil)
             target = target_from(first, item);
         else
             target = item.enabled ? [NSApp targetForAction:item.action to:item.target from:item] : nil;
-        if (target == nil)
+        if (target == nil && !all)
             continue;
 
         FootCommand *command = [[FootCommand alloc] init];
         command.title = prefix != nil && ![item.title hasPrefix:prefix]
             ? [NSString stringWithFormat:@"%@: %@", prefix, item.title] : item.title;
-        command.shortcut = shortcut(item);
+        command.shortcut = palette_shortcut(item);
         command.checked = item.state == NSControlStateValueOn;
         command.item = item;
         command.target = target;
@@ -188,8 +222,8 @@ cell_view(NSTableView *table, NSString *identifier, NSTextAlignment alignment)
     return cell;
 }
 
-NSArray<FootCommand *> *
-palette_commands(NSResponder *first)
+static NSArray<FootCommand *> *
+commands_of(NSResponder *first, BOOL all)
 {
     NSMutableArray<FootCommand *> *commands = [NSMutableArray array];
     NSMutableArray<FootCommand *> *last = [NSMutableArray array];
@@ -197,13 +231,31 @@ palette_commands(NSResponder *first)
     app_menus_for(first);
     for (NSMenuItem *item in NSApp.mainMenu.itemArray) {
         if (item.submenu != nil)
-            collect(item.submenu, nil, NO, first, commands, last);
+            collect(item.submenu, nil, NO, first, all, commands, last);
     }
     app_menus_for(nil);
 
     /* The settings: many, and below what one does more often */
     [commands addObjectsFromArray:last];
     return commands;
+}
+
+NSArray<FootCommand *> *
+palette_commands(NSResponder *first)
+{
+    return commands_of(first, NO);
+}
+
+bool
+palette_run_item(NSResponder *first, NSMenuItem *item)
+{
+    id target = first != nil ? target_from(first, item)
+        : item.enabled ? [NSApp targetForAction:item.action to:item.target from:item] : nil;
+    if (target == nil)
+        return false;
+
+    [NSApp sendAction:item.action to:target from:item];
+    return true;
 }
 
 void
@@ -224,6 +276,10 @@ palette_run(FootCommand *command)
 @property (nonatomic, weak) NSWindow *window;           /* The one it was opened in */
 @property (nonatomic) NSArray<FootCommand *> *commands;
 @property (nonatomic) NSArray<FootCommand *> *shown;    /* Those matching what's typed */
+
+/* A command is chosen for something else than running it: all there are; and what the field says */
+@property (nonatomic, copy) void (^pick)(FootCommand *command);
+@property (nonatomic, copy) NSString *prompt;
 @end
 
 @implementation FootPalette
@@ -254,7 +310,6 @@ palette_run(FootCommand *command)
     panel.contentView = content;
 
     NSTextField *field = [[NSTextField alloc] init];
-    field.placeholderString = @"Command, setting, machine or theme";
     field.font = [NSFont systemFontOfSize:18];
     field.bordered = NO;
     field.drawsBackground = NO;
@@ -385,8 +440,10 @@ palette_run(FootCommand *command)
 
     /* While the terminal's window is key: the commands are those it has */
     NSWindow *window = NSApp.keyWindow != nil ? NSApp.keyWindow : NSApp.mainWindow;
-    self.commands = palette_commands(nil);
+    self.commands = commands_of(nil, self.pick != nil);
     self.window = window;
+    self.field.placeholderString = self.pick != nil
+        ? self.prompt : @"Command, setting, machine or theme";
 
     /* Over the window's upper part; without one, the screen's */
     NSRect frame;
@@ -420,6 +477,7 @@ palette_run(FootCommand *command)
         return;
 
     self.open = NO;
+    self.pick = nil;
     self.commands = self.shown = nil;
     [self.table reloadData];
 
@@ -432,8 +490,13 @@ palette_run(FootCommand *command)
 
 - (void)run:(FootCommand *)command
 {
+    void (^pick)(FootCommand *) = self.pick;
     [self close];
-    palette_run(command);
+
+    if (pick != nil)
+        pick(command);
+    else
+        palette_run(command);
 }
 
 - (void)runSelected
@@ -528,6 +591,18 @@ palette_toggle(void)
         [palette close];
     else
         [palette show];
+}
+
+void
+palette_pick(NSString *prompt, void (^picked)(FootCommand *command))
+{
+    if (palette == nil)
+        palette = [[FootPalette alloc] init];
+
+    [palette close];
+    palette.pick = picked;
+    palette.prompt = prompt;
+    [palette show];
 }
 
 bool

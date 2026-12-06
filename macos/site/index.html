@@ -477,7 +477,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       <div class="prose">
         <h2>On a server, the same. All it takes is SSH.</h2>
         <p>Shell &gt; New Window on opens a window whose session runs on another machine: a Linux server, or another Mac. foot runs <code>ssh HOST footd --bridge</code>, and footd there keeps the programs, as it does here.</p>
-        <p class="dim">Close the lid, change the Wi-Fi, get on a train: the connection is lost, the programs aren't. The window says so, foot connects again on its own, and what they wrote meanwhile is there. Over plain ssh, they would have ended with the connection.</p>
+        <p class="dim">Close the lid, change the Wi-Fi, get on a train: the connection is lost, the programs aren't. The window says so, foot connects again on its own, and what they wrote meanwhile is there. Restart the Mac, and the server's windows are back where they were. Over plain ssh, they would have ended with the connection.</p>
       </div>
       <div class="demo" id="remote">
         <div class="machine">
@@ -544,6 +544,10 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
     </div>
 
     <div class="facts">
+      <div>
+        <h3>After a restart of the Mac, too</h3>
+        <p>The programs end with the Mac, what you had doesn't: the windows, their tabs and splits, and what each one showed, scrollback included. Below it, a new shell, in the directory you were in.</p>
+      </div>
       <div>
         <h3>Everything comes back</h3>
         <p>The screen and the alternate screen, so Vim and htop are as you left them. The scrollback, wrapped lines, the cursor, colors, titles and links.</p>
@@ -631,7 +635,8 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
 
     <div class="cols">
       <div class="prose">
-        <p><code>foot @</code> runs the same commands from a script, the settings too. It starts programs in new windows, tabs and splits, lists the terminals, types into them and reads what they show.</p>
+        <p><code>foot @</code> runs the same commands from a script, the settings too. It starts programs in new windows, tabs and splits, waits for them, lists the terminals, types into them and reads what they show.</p>
+        <p>Coding agents use it the same way. foot &gt; Set Up foot for Agents gives Claude Code, Codex, opencode and Pi a skill: they run tests, servers and other agents in splits next to them, wait for them and read what they print. On a server too, with nothing installed there.</p>
         <p class="dim">zsh, bash and fish mark their prompts without anything in your startup files. That's what jumping from prompt to prompt, copying a command's output and the notification for a long build go by.</p>
         <dl class="keys">
           <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>P</kbd></dt><dd>Command palette</dd></div>
@@ -655,6 +660,18 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
         <p><code>macos-notify-on-command-finish=10</code> notifies you when a command that took that long ends in a terminal you aren't looking at, with its exit status.</p>
       </div>
       <div>
+        <h3>Told when foot is closed</h3>
+        <p>Quit foot while an agent works: when it's done, or waits for you, you get the notification anyway. A click on it opens foot at that session.</p>
+      </div>
+      <div>
+        <h3>Closed the wrong one?</h3>
+        <p><code>Cmd+Z</code> opens the split, tab or window you just closed again, where it was. What ran in it still does.</p>
+      </div>
+      <div>
+        <h3>Your keys</h3>
+        <p>Change a Shortcut: pick a command, press the keys. That works for every command, a theme or a window on your server too.</p>
+      </div>
+      <div>
         <h3>One keyboard, all splits</h3>
         <p>Window &gt; Send Input to All Splits sends what you type or paste to every split of the window: the same command on several machines at once.</p>
       </div>
@@ -673,6 +690,26 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       <div>
         <h3>The right terminal</h3>
         <p><code>--match</code> picks terminals by their title, directory or program: <code>foot @ send-text --match=program:less q</code> is for all that run less.</p>
+      </div>
+      <div>
+        <h3>Wait for it</h3>
+        <p><code>foot @ launch --wait --type=split make test</code> opens the split and returns when the tests are done, with their exit status. A script, or an agent, goes on from there.</p>
+      </div>
+      <div>
+        <h3>What happens, as it does</h3>
+        <p><code>foot @ events</code> prints a line of JSON when a terminal opens, changes its title or directory, finishes a command, rings its bell or closes.</p>
+      </div>
+      <div>
+        <h3>Drop a screenshot on a server</h3>
+        <p>Drop a file on a window of another machine, or paste a screenshot: foot copies it there and pastes its path. The agent on the server reads it as any file.</p>
+      </div>
+      <div>
+        <h3>Who waits for you</h3>
+        <p>A program says how it's doing, and its tab shows it: a circle that fills while it works, a dot when it waits for you, a check mark when it's done. The Dock counts the ones that wait. <code>foot @ status blocked</code> is how an agent says it.</p>
+      </div>
+      <div>
+        <h3>The server's browser is yours</h3>
+        <p>A program on a server that opens a web page opens it in your Mac's browser. A page of the server itself, as <code>localhost:3000</code>, too: foot opens the port for it.</p>
       </div>
     </div>
   </div>
@@ -694,7 +731,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       </div>
       <div>
         <h3>foot or iTerm2</h3>
-        <p>iTerm2 has the most features of all. It keeps your jobs too when it crashes or is updated; quit it and they end, unless you change an advanced setting, and on a server it needs tmux there. foot keeps them in every case but a restart of the Mac, and brings what it needs to the server itself: one file.</p>
+        <p>iTerm2 has the most features of all. It keeps your jobs too when it crashes or is updated; quit it and they end, unless you change an advanced setting, and on a server it needs tmux there. foot keeps them in every case but a restart of the Mac (and then, the windows are back with what they showed, and those on a server still run), and brings what it needs to the server itself: one file.</p>
         <p>Stay with iTerm2 if you use what only it has: triggers, automatic profile switching, its Python API.</p>
       </div>
       <div>

@@ -14,6 +14,7 @@
 #define LOG_ENABLE_DBG 0
 #include "log.h"
 #include "config.h"
+#include "control.h"
 #include "debug.h"
 #include "fdm.h"
 #include "ime.h"
@@ -21,6 +22,7 @@
 #include "render.h"
 #include "session.h"
 #include "shm.h"
+#include "status.h"
 #include "terminal.h"
 #include "util.h"
 #include "xmalloc.h"
@@ -725,6 +727,8 @@ wayl_win_init(struct terminal *term, const char *token)
         FootView *v = weak_view;
         if (v != nil && v.win != NULL && !v.win->is_configured)
             window_configure(v.win, weak_parent, split);
+        if (v != nil && v.win != NULL && v.win->term != NULL && v.win->term->window == v.win)
+            control_terminal_opened(v.win->term);
     });
     CFRunLoopWakeUp(CFRunLoopGetMain());
 
@@ -763,6 +767,9 @@ wayl_win_destroy(struct wl_window *win)
 
     render_wait_for_preapply_damage(term);
 
+    /* foot @ wait: it's gone */
+    control_terminal_closed(term);
+
     /* While it still has its frame */
     [splits_of(win) paneWillClose:win];
 
@@ -784,6 +791,9 @@ wayl_win_destroy(struct wl_window *win)
     tll_free(win->on_outputs);
     free(win->title);
     free(win->fixed_title);
+    status_free(win->status);
+    win->status = NULL;
+    status_view_update();
 
     if (win->view != NULL)
         [view_of(win) invalidate];
@@ -850,9 +860,17 @@ wayl_win_set_title(struct wl_window *win, const char *title)
     if (win->fixed_title != NULL)
         title = win->fixed_title;
 
-    free(win->title);
+    char *before = win->title;
     win->title = badge != nil ? xasprintf("%s — %s", badge.UTF8String, title) : xstrdup(title);
     title = win->title;
+
+    /* foot @ events */
+    if (win->term != NULL && win->term->window == win &&
+        (before == NULL || strcmp(before, title) != 0))
+    {
+        control_title_changed(win->term);
+    }
+    free(before);
 
     /* The window's title is its focused pane's */
     FootSplitView *splits = splits_of(win);
@@ -1031,6 +1049,9 @@ window_focus_in(struct wl_window *win)
     uint32_t depressed, locked;
     keyboard_modifiers(seat, [NSEvent modifierFlags], app_option_as_alt(), &depressed, &locked);
     input_modifiers(seat, depressed, 0, locked, 0);
+
+    /* What its programs said was done has been seen with this */
+    status_view_focused(win);
 }
 
 void
@@ -1049,6 +1070,7 @@ window_focus_out(struct wl_window *win)
 
     win->is_activated = false;
     term_visual_focus_out(term);
+    status_view_update();
 }
 
 void

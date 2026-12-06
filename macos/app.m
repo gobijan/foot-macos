@@ -364,6 +364,9 @@ wayl_run(struct wayland *wayl, volatile sig_atomic_t *aborted, bool keep_running
     if (app.launched_as_app && !app.server && app.quake != NULL)
         hotkey_register(app.hotkey_sym, app.hotkey_mods, &toggle_quake);
 
+    /* The menus' keys that foot.ini has */
+    shortcuts_apply(windows_initial_config());
+
     /* foot @ (control.h): the application's too */
     control_init(wayl->fdm, wayl,
                  app.launched_as_app && !app.server &&
@@ -611,8 +614,8 @@ menus_host(void)
 
 struct terminal *
 app_launch(struct terminal *near, enum launch_type type, enum split_dir dir,
-           const char *cwd, int argc, char *const *argv, const char *const *envp, bool hold,
-           bool keep_focus)
+           const char *there, const char *cwd, int argc, char *const *argv,
+           const char *const *envp, bool hold, bool keep_focus)
 {
     if (app.launch == NULL || (near == NULL && type != LAUNCH_WINDOW))
         return NULL;
@@ -622,8 +625,14 @@ app_launch(struct terminal *near, enum launch_type type, enum split_dir dir,
     if (type == LAUNCH_TAB && nswindow.tabbingMode == NSWindowTabbingModeDisallowed)
         return NULL;
 
-    /* A tab, or a split, of a terminal on another machine runs there */
-    const char *host = type != LAUNCH_WINDOW ? session_link_host(near->session) : NULL;
+    /*
+     * A tab, or a split, of a terminal on another machine runs there.
+     * And so does all that a program there asks for: in its directory
+     */
+    const bool asked_there = there != NULL && there[0] != '\0';
+    const char *host = asked_there ? there
+        : type != LAUNCH_WINDOW ? session_link_host(near->session) : NULL;
+    const char *host_cwd = asked_there ? cwd : NULL;
     if (host != NULL && host[0] != '\0') {
         cwd = NULL;
         envp = NULL;
@@ -638,7 +647,10 @@ app_launch(struct terminal *near, enum launch_type type, enum split_dir dir,
 
     const size_t count = tll_length(app.wayl->terms);
 
-    sessions_create_next_on(host);
+    if (asked_there)
+        sessions_create_next_there(host, host_cwd);
+    else
+        sessions_create_next_on(host);
     app.tab_parent = type == LAUNCH_TAB ? nswindow : nil;
     app.split_parent = type == LAUNCH_SPLIT ? win : NULL;
     app.split_dir = dir;
@@ -745,6 +757,20 @@ wayl_prepare_environment(void)
                 ? [NSString stringWithFormat:@"%@:%s", terminfo, existing]
                 : [NSString stringWithFormat:@"%@:", terminfo];
             setenv("TERMINFO_DIRS", dirs.UTF8String, 1);
+        }
+
+        /*
+         * foot @ in the terminals, without Homebrew's link too: foot's
+         * own folder is the last one of PATH (a foot before it is the
+         * one that's run, as it was). The application's only: foot run
+         * from a shell was found by that.
+         */
+        const char *search = getenv("PATH");
+        if (app.launched_as_app && search != NULL && search[0] != '\0' &&
+            [exe_dir hasPrefix:@"/"] && ![exe_dir containsString:@":"] &&
+            ![[@(search) componentsSeparatedByString:@":"] containsObject:exe_dir])
+        {
+            setenv("PATH", [NSString stringWithFormat:@"%s:%@", search, exe_dir].UTF8String, 1);
         }
 
         /* ... and the working directory is the root directory */
@@ -1136,7 +1162,11 @@ create_menu(void)
         [menu addItem:menu_item(@"Edit foot.ini…", @selector(openSettings:), @",", cmd)];
         [menu addItem:menu_item(@"Reload Configuration", @selector(reloadConfiguration:), @",",
                                 cmd | NSEventModifierFlagShift)];
+        /* The menus' keys, to foot.ini's [macos-shortcuts] (shortcuts.m) */
+        [menu addItem:menu_item(@"Change a Shortcut…", @selector(changeShortcut:), @"", 0)];
         [menu addItem:menu_item(@"Secure Keyboard Entry", @selector(toggleSecureInput:), @"", 0)];
+        /* Their skill for foot @ (agents.m) */
+        [menu addItem:menu_item(@"Set Up foot for Agents…", @selector(setUpAgents:), @"", 0)];
         [menu addItem:[NSMenuItem separatorItem]];
 
         NSMenuItem *services = menu_item(@"Services", nil, @"", 0);
@@ -1213,6 +1243,9 @@ create_menu(void)
         NSMenuItem *item = [[NSMenuItem alloc] init];
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Edit"];
 
+        /* What was closed last, with what runs there (session-layout.h) */
+        [menu addItem:menu_item(@"Undo Close", @selector(undoClose:), @"z", cmd)];
+        [menu addItem:[NSMenuItem separatorItem]];
         [menu addItem:menu_item(@"Copy", @selector(copy:), @"c", cmd)];
         [menu addItem:menu_item(@"Paste", @selector(paste:), @"v", cmd)];
         [menu addItem:menu_item(@"Paste Selection", @selector(pasteSelection:), @"V",
@@ -1303,6 +1336,9 @@ create_menu(void)
                                 cmd | NSEventModifierFlagOption)];
         [menu addItem:menu_item(@"Move Tab Right", @selector(moveTabRight:), @"}",
                                 cmd | NSEventModifierFlagOption)];
+        /* Where a program waits for the user, is done or failed (status-view.m) */
+        [menu addItem:menu_item(@"Show Next Waiting Terminal",
+                                @selector(showNextWaitingTerminal:), @"U", cmd)];
         [menu addItem:[NSMenuItem separatorItem]];
         [menu addItem:menu_item(@"Send Input to All Splits", @selector(toggleInputToAll:),
                                 @"", 0)];
@@ -1477,11 +1513,23 @@ fill_hosts_menu(NSMenu *menu, bool tab)
     palette_toggle();
 }
 
+- (void)showNextWaitingTerminal:(id)sender
+{
+    if (!status_view_next(true))
+        NSBeep();
+}
+
+- (void)undoClose:(id)sender
+{
+    session_layout_undo_close();
+}
+
 /* Close (Cmd+W): a split (see FootSplitView), a tab, or else the window */
 - (void)menuNeedsUpdate:(NSMenu *)menu
 {
     if (menu == app.window_hosts_menu || menu == app.tab_hosts_menu) {
         fill_hosts_menu(menu, menu == app.tab_hosts_menu);
+        shortcuts_menu_filled(menu);
         return;
     }
 
@@ -1599,6 +1647,15 @@ app_remove_footd(NSString *host)
         item.title = quake_item_title();
         return app.quake != NULL;
     }
+
+    if (item.action == @selector(showNextWaitingTerminal:))
+        return status_view_next(false);
+
+    /* (In a text field, Cmd+Z is the text's) */
+    if (item.action == @selector(undoClose:)) {
+        return session_layout_can_undo_close() &&
+            ![NSApp.keyWindow.firstResponder isKindOfClass:[NSText class]];
+    }
     return YES;
 }
 
@@ -1618,6 +1675,16 @@ app_remove_footd(NSString *host)
     app_reload_config();
 }
 
+- (void)changeShortcut:(id)sender
+{
+    shortcuts_change();
+}
+
+- (void)setUpAgents:(id)sender
+{
+    agents_set_up();
+}
+
 - (void)quitEndingSessions:(id)sender
 {
     app.end_sessions = true;
@@ -1627,10 +1694,20 @@ app_remove_footd(NSString *host)
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
 {
-    if (!app.running || tll_length(app.wayl->terms) == 0)
+    if (!app.running)
         return NSTerminateNow;
 
     const bool end_sessions = app.end_sessions;
+    if (tll_length(app.wayl->terms) == 0) {
+        if (end_sessions && !app_confirm_quit(true))
+            return NSTerminateCancel;
+        session_layout_fini();
+        if (end_sessions)
+            sessions_end_detached();
+        sessions_fini();
+        return NSTerminateNow;
+    }
+
     if (!app_confirm_quit(end_sessions))
         return NSTerminateCancel;
 
@@ -1774,6 +1851,7 @@ wayl_init(struct fdm *fdm, struct key_binding_manager *key_binding_manager,
         app.delegate = [[FootAppDelegate alloc] init];
         NSApp.delegate = app.delegate;
         create_menu();
+        shortcuts_init();
         notifications_init();
         NSApp.servicesProvider = app.delegate;
 

@@ -13,6 +13,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -29,11 +30,30 @@ TIMEOUT = 180  # Seconds, for each step (the sanitizers on CI take a minute)
 # Sanitizer findings fail the test, not just print something; and a
 # foot that fails isn't a crash of the application's for macOS
 # (macos/quiet-crash.c)
+# With sanitizers (make sanitize):
+#
+# What one finds ends foot with an exit status, not with abort(): that would
+# be a "foot quit unexpectedly" window for whoever sits at the Mac.
+#
+# malloc_context_size=0: AddressSanitizer doesn't keep where memory was
+# allocated and freed. With that, foot's child ended now and then in fork(),
+# before it ran the terminal's program ("slave exited with signal 9"; macOS'
+# report: "crashed on child side of fork pre-exec"): another thread held the
+# lock of the runtime's store of those stacks, which the child couldn't take
+# any more (the runtime doesn't prepare it for fork() on macOS). The test
+# then failed wherever it waited for the program. To see where the memory of
+# something it found is from, run that test with $ASAN_OPTIONS:
+#
+#   ASAN_OPTIONS=malloc_context_size=30 macos/smoke-test.py build-sanitize/macos NAME
 ENV = dict(
     os.environ,
     FOOT_QUIET_CRASH='1',
-    ASAN_OPTIONS='halt_on_error=1:detect_leaks=0',
-    UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1:suppressions='
+    # Closing ends a session at once (not some seconds later: Edit > Undo Close, test_undo_close)
+    FOOT_UNDO_CLOSE='0',
+    ASAN_OPTIONS=':'.join(filter(None, [
+        'halt_on_error=1:abort_on_error=0:detect_leaks=0:malloc_context_size=0',
+        os.environ.get('ASAN_OPTIONS')])),
+    UBSAN_OPTIONS='halt_on_error=1:abort_on_error=0:print_stacktrace=1:suppressions='
                   + os.path.join(ROOT, 'macos', 'ubsan.supp'),
 )
 
@@ -43,11 +63,13 @@ class Failure(Exception):
 
 
 def run(*args, expect=0, env=None):
+    started = time.time()
     proc = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, timeout=TIMEOUT,
                           env=env if env is not None else ENV)
     if proc.returncode != expect:
-        raise Failure(f'{args}: exit code {proc.returncode}, expected {expect}\n{proc.stdout}')
+        raise Failure(f'{args}: exit code {proc.returncode}, expected {expect}, '
+                      f'after {time.time() - started:.1f} s\n{proc.stdout}')
     return proc.stdout
 
 
@@ -79,7 +101,9 @@ class Tests:
                        check=True)
 
     def foot_args(self, *args):
-        return [self.foot, f'--config={self.config}', *args]
+        # ($FOOT_SMOKE_LOG: with foot's log, for a run that fails now and then)
+        log = ['--log-level=info'] if os.environ.get('FOOT_SMOKE_LOG') else []
+        return [self.foot, f'--config={self.config}', *log, *args]
 
     def test_unit_tests(self):
         """Debug builds run foot's unit tests at startup"""
@@ -120,11 +144,15 @@ class Tests:
         env = dict(ENV, FOOT_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'))
         script = 'printf "\\033]2;a title\\007"; echo ready; read x; echo "got $x"; sleep 100'
         foot = subprocess.Popen(
-            [self.foot, f'--config={config}', '--window-size-chars=100x30', 'sh', '-c', script],
+            # ($FOOT_SMOKE_LOG: with foot's log, for a run that fails now and then)
+            [self.foot, f'--config={config}', '--window-size-chars=100x30',
+             *(['--log-level=info'] if os.environ.get('FOOT_SMOKE_LOG') else []), 'sh', '-c', script],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True,
-            # (The driver: for the alert that a command shows)
-            env=dict(env, DYLD_INSERT_LIBRARIES=self.driver, FOOT_SMOKE_DIR=tmp))
+            # (The driver: for the alert that a command shows; and a home of
+            # their own for the agents that are set up)
+            env=dict(env, DYLD_INSERT_LIBRARIES=self.driver, FOOT_SMOKE_DIR=tmp,
+                     FOOT_AGENTS_HOME=os.path.join(tmp, 'home')))
 
         def at(*args, expect=0):
             return run(self.foot, '@', *args, expect=expect, env=env)
@@ -136,6 +164,7 @@ class Tests:
                     raise Failure(f'{what}: not reached')
                 time.sleep(.1)
 
+        failed = None
         try:
             wait_for(env['FOOT_CONTROL_SOCKET'])
             wait('the program', lambda: 'ready' in at('get-text'))
@@ -258,6 +287,43 @@ class Tests:
             for args in (['run', 'no such command'], ['get-text', '--id=99'], ['dance']):
                 at(*args, expect=1)
 
+            # wait: until a terminal's program has exited, with its exit status
+            # (a signal's as a shell has it); launch --wait does both. With
+            # --hold, the terminal is still there then, with all it wrote, and
+            # ls has its status. --timeout: not for longer than that
+            at('launch', '--wait', '--type=split', '--keep-focus', 'sh', '-c', 'exit 7', expect=7)
+            held = int(at('launch', '--wait', '--hold', '--type=split', '--keep-focus', 'sh', '-c',
+                          'seq 1 3000; echo the end; kill -TERM $$', expect=143))
+            entry = [t for t in json.loads(at('ls')) if t['id'] == held][0]
+            if (entry.get('exited'), entry.get('exit_status')) != (True, 143) or \
+                    not at('get-text', f'--id={held}').rstrip().endswith('the end'):
+                raise Failure(f'launch --wait --hold: {entry}, {at("get-text", f"--id={held}")!r}')
+            at('wait', f'--id={held}', expect=143)
+            at('close', '--force', f'--id={held}')
+
+            reader = int(at('launch', '--hold', '--type=split', '--keep-focus', 'sh', '-c',
+                            'read x; exit 3'))
+            if 'still running' not in at('wait', f'--id={reader}', '--timeout=0.3', expect=124):
+                raise Failure('wait --timeout: not said')
+            waiter = subprocess.Popen([self.foot, '@', 'wait', f'--id={reader}'], env=env,
+                                      stdin=subprocess.DEVNULL)
+            at('send-text', f'--id={reader}', '\\r')
+            if waiter.wait(timeout=TIMEOUT) != 3:
+                raise Failure(f'wait: exit code {waiter.returncode}, expected 3')
+            at('close', '--force', f'--id={reader}')
+
+            # Closed before its program has exited: that isn't waited for
+            # (it's a session's program that footd says the status of)
+            closed = int(at('launch', '--type=split', '--keep-focus', 'sh', '-c', 'sleep 100'))
+            waiter = subprocess.Popen([self.foot, '@', 'wait', f'--id={closed}'], env=env,
+                                      stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(.5)
+            at('close', '--force', f'--id={closed}')
+            if waiter.wait(timeout=TIMEOUT) != 1:
+                raise Failure(f'wait, for a terminal that\'s closed: exit code {waiter.returncode}')
+            wait('the close of those waited for', lambda: [
+                t['id'] for t in json.loads(at('ls'))] == [second['id']])
+
             # Called in a terminal, a command is for that one, whatever has the
             # focus: the one with its controlling terminal; without one (a
             # program that runs others in a session of their own), the one it
@@ -369,9 +435,158 @@ class Tests:
                 asking.join(TIMEOUT)
             if asking.is_alive() or asked != ['']:
                 raise Failure(f'run, with an alert: {asked}')
+
+            # send-key: keys by their names, as the program there expects
+            # them (application cursor keys; the kitty keyboard protocol)
+            def keys(modes, pressed, expected):
+                shown = at('launch', '--type=split', '--keep-focus', 'sh', '-c',
+                           f'stty raw -echo; printf "{modes}ready "; cat -v').strip()
+                wait('the program for keys', lambda: 'ready' in at('get-text', f'--id={shown}'))
+                at('send-key', f'--id={shown}', *pressed)
+                try:
+                    wait('the keys', lambda: expected in at('get-text', f'--id={shown}'))
+                except Failure:
+                    raise Failure(f'send-key {pressed}: {at("get-text", f"--id={shown}")!r}, '
+                                  f'expected {expected!r}')
+                at('close', '--force', f'--id={shown}')
+
+            keys('', ['up', 'ctrl+c', 'alt+x', 'shift+tab', 'f5', 'enter', 'A', 'shift+b',
+                      'ctrl+up', 'escape', 'space', 'ä'],
+                 'ready ^[[A^C^[x^[[Z^[[15~^MAB^[[1;5A^[ ')
+            keys('\\033[?1h', ['up', 'home', 'ctrl+left'], 'ready ^[OA^[OH^[[1;5D')
+            keys('\\033[>1u', ['escape', 'ctrl+c', 'up', 'enter', 'shift+enter', 'a', 'alt+shift+x',
+                               'f1', 'ctrl+delete'],
+                 'ready ^[[27u^[[99;5u^[[A^M^[[13;2ua^[[120;4u^[[P^[[3;5~')
+            # send-text --paste: as from the clipboard. In one piece (with
+            # its lines) for a program that asked to be told of pasting;
+            # for one that didn't, the lines are Returns. And nothing in it
+            # ends the paste, or is a control character
+            def pasted(modes, expected):
+                shown = at('launch', '--type=split', '--keep-focus', 'sh', '-c',
+                           f'stty raw -echo; printf "{modes}ready "; cat -v').strip()
+                wait('the program for pasting', lambda: 'ready' in at('get-text', f'--id={shown}'))
+                at('send-text', '--paste', f'--id={shown}', 'one\\ntwo\\e[201~\\x03end')
+                try:
+                    wait('what was pasted', lambda: all(
+                        e in at('get-text', f'--id={shown}') for e in expected))
+                except Failure:
+                    raise Failure(f'send-text --paste: {at("get-text", f"--id={shown}")!r}, '
+                                  f'expected {expected!r}')
+                at('close', '--force', f'--id={shown}')
+
+            pasted('', ['ready one^Mtwo[201~end'])
+            # (cat -v shows a line feed as it is: the next row)
+            pasted('\\033[?2004h', ['ready ^[[200~one\n', 'two[201~end^[[201~'])
+            at('send-text', '--paste', '--nope', 'x', expect=1)
+
+            at('send-key', 'nope', expect=1)
+            at('send-key', expect=1)
+            wait('the terminals for keys to be gone',
+                 lambda: [t['id'] for t in json.loads(at('ls'))] == [second['id']])
+
+            # events: what happens in the terminals from then on, a line of
+            # JSON each; with --id, in that one only
+            def watch(*args):
+                proc = subprocess.Popen([self.foot, '@', 'events', *args], env=env,
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                        text=True)
+                seen = []
+                threading.Thread(
+                    target=lambda: seen.extend(json.loads(line) for line in proc.stdout),
+                    daemon=True).start()
+                return proc, seen
+
+            watcher, seen = watch()
+            only, seen_only = watch(f'--id={second["id"]}')
+            # (They're watching once they're told of a title)
+            pings = 0
+            while not seen or not seen_only:
+                pings += 1
+                at('set-title', f'--id={second["id"]}', f'ping {pings}')
+                time.sleep(.1)
+                if pings > 10 * TIMEOUT:
+                    raise Failure('events: nothing is told')
+            at('set-title', f'--id={second["id"]}')
+            script = ('printf "\\033]2;an event\\007\\033]7;file://localhost/usr\\007\\a"; '
+                      'printf "\\033]133;C\\007\\033]133;D;3\\007\\033]9;a message\\007"; '
+                      'sleep 1; exit 4')
+            at('launch', '--wait', '--type=split', '--keep-focus', 'sh', '-c', script, expect=4)
+            wait('the events of a terminal', lambda: [e for e in seen if e['event'] == 'closed'])
+            told = [e for e in seen if e['id'] != second['id']]
+            names = [e['event'] for e in told]
+            # (A title is told when it's drawn: later than what was written with it)
+            expected = ['opened', 'cwd', 'bell', 'command-started', 'command-finished',
+                        'notification', 'exited', 'closed']
+            if len({e['id'] for e in told}) != 1 or names.count('title') != 1 or \
+                    [n for n in names if n != 'title'] != expected:
+                raise Failure(f'events: {told}')
+            by_name = {e['event']: e for e in told}
+            if by_name['title'].get('title') != 'an event' or by_name['cwd'].get('cwd') != '/usr' or \
+                    by_name['command-finished'].get('exit_status') != 3 or \
+                    by_name['exited'].get('exit_status') != 4 or \
+                    'a message' not in json.dumps(by_name['notification']):
+                raise Failure(f'events: what they say: {told}')
+            if any(e['id'] != second['id'] for e in seen_only) or \
+                    seen_only[-1].get('title') == f'ping {pings}':
+                raise Failure(f'events --id: {seen_only}')
+            # --timeout: for that long
+            if '"event"' in at('events', '--timeout=0.3'):
+                raise Failure('events --timeout: told of something')
+            for proc in (watcher, only):
+                proc.terminate()
+                proc.wait(timeout=TIMEOUT)
+            at('ls')
+
+            # foot > Set Up foot for Agents…: those that are there get a skill
+            # that points to foot's guide (foot @ skill); one of that name
+            # that isn't foot's is left alone
+            def set_up(expected):
+                said = []
+                asking = threading.Thread(
+                    target=lambda: said.append(at('run', 'Set Up foot for Agents…')))
+                asking.start()
+                try:
+                    wait('what was set up', lambda: modal().get('texts'))
+                    texts = ' '.join(modal()['texts'])
+                finally:
+                    perform('modalButton OK')
+                    asking.join(TIMEOUT)
+                if any(e not in texts for e in expected):
+                    raise Failure(f'Set Up foot for Agents: {texts!r}, expected {expected}')
+
+            home = os.path.join(tmp, 'home')
+            os.mkdir(home)
+            set_up(['No agent found'])
+            if os.listdir(home):
+                raise Failure(f'Set Up foot for Agents, without agents: {os.listdir(home)}')
+
+            os.mkdir(os.path.join(home, '.claude'))
+            os.mkdir(os.path.join(home, '.codex'))
+            theirs = os.path.join(home, '.agents', 'skills', 'foot')
+            os.makedirs(theirs)
+            with open(os.path.join(theirs, 'SKILL.md'), 'w') as f:
+                f.write('mine\n')
+            for _ in range(2):      # (Again: it's replaced)
+                set_up(['Claude Code can use foot now', '.claude/skills/foot',
+                        'Codex already has a skill named foot'])
+            with open(os.path.join(home, '.claude', 'skills', 'foot', 'SKILL.md')) as f:
+                skill = f.read()
+            with open(os.path.join(theirs, 'SKILL.md')) as f:
+                if not skill.startswith('---\nname: foot\n') or 'foot @ skill' not in skill or \
+                        f.read() != 'mine\n':
+                    raise Failure(f'Set Up foot for Agents: the skill: {skill!r}')
+            if 'launch --wait' not in at('skill'):
+                raise Failure('foot @ skill: not the guide')
+        except Failure as failure:
+            failed = failure
         finally:
+            ended = foot.poll()
             foot.terminate()
             out = foot.communicate()[0]
+
+        # (With what foot said: it may be why)
+        if failed is not None:
+            raise Failure(f'{failed}\nfoot (exit status: {ended}):\n{out}')
 
         if 'ERROR' in out:
             raise Failure(f'foot:\n{out}')
@@ -616,6 +831,202 @@ class Tests:
             got = f.read()
         if got != 'Command failed|a title\nExit status 3, after 1s|':
             raise Failure(f'notified: {got!r}')
+
+    def test_status(self):
+        """What a program says about itself: in foot @ ls and events, its tab and the Dock"""
+        tmp = os.path.join(self.tmp, 'status')
+        os.mkdir(tmp)
+        out = os.path.join(tmp, 'notified')
+        config = os.path.join(tmp, 'foot.ini')
+        with open(config, 'w') as f:
+            f.write('shell=/bin/sh\nlogin-shell=no\nmacos-confirm-close=no\n'
+                    '[desktop-notifications]\n'
+                    f'command=sh -c \'printf "%s|%s|" "$1" "$2" >> {out}\' sh ${{title}} ${{body}}\n')
+
+        # What programs print: a report (OSC 7501), progress (OSC 9;4), the
+        # shell's prompt (OSC 133;A)
+        printed = {
+            'blocked': '\\033]7501;state=blocked:kind=permission:app=terraform:'
+                       'msg=QXBwbHkgMyBjaGFuZ2VzPw==\\033\\\\',
+            # (After a full reset: not taken next to a program's reports)
+            'progress': '\\033c\\033]9;4;1;70\\033\\\\',
+            'prompt': '\\033]133;A\\033\\\\',
+            'title': '\\033]2;a title\\033\\\\',
+        }
+        for name, text in printed.items():
+            with open(os.path.join(tmp, name), 'w') as f:
+                f.write(f"printf '{text}'\n")
+
+        env = dict(ENV, FOOT_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'))
+        foot = subprocess.Popen(
+            [self.foot, f'--config={config}', '--window-size-chars=100x30'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            env=dict(env, DYLD_INSERT_LIBRARIES=self.driver, FOOT_SMOKE_DIR=tmp))
+
+        def at(*args, expect=0):
+            return run(self.foot, '@', *args, expect=expect, env=env)
+
+        def wait(what, check):
+            deadline = time.time() + TIMEOUT
+            while True:
+                got = check()
+                if got[0]:
+                    return
+                if time.time() > deadline or foot.poll() is not None:
+                    raise Failure(f'{what}: {got[1]}')
+                time.sleep(.1)
+
+        def perform(action):
+            with open(os.path.join(tmp, 'action.tmp'), 'w') as f:
+                f.write(action)
+            os.rename(os.path.join(tmp, 'action.tmp'), os.path.join(tmp, 'action'))
+            wait(action, lambda: (not os.path.exists(os.path.join(tmp, 'action')), 'not performed'))
+
+        # The tabs' labels (the first one's is the terminal's), and the Dock's badge
+        def shown():
+            path = os.path.join(tmp, 'windows')
+            if os.path.exists(path):
+                os.unlink(path)
+            perform('windows')
+            wait('the driver', lambda: (os.path.exists(path), 'no windows'))
+            with open(path) as f:
+                windows = json.load(f)
+            return windows[0]['labels'][0], windows[0]['badge']
+
+        # The terminal has the keyboard: its tab is selected, in the key window
+        # (the driver says that it is: with nobody at the Mac, none becomes it)
+        def focus(terminal):
+            at('focus', f'--id={terminal}')
+            perform('key')
+
+        failed = None
+        watcher = None
+        try:
+            wait_for(env['FOOT_CONTROL_SOCKET'])
+            wait('the terminal', lambda: (len(json.loads(at('ls'))) == 1, 'not there'))
+            first = json.loads(at('ls'))[0]['id']
+
+            def say(command):
+                at('send-text', f'--id={first}', command + '\\r')
+
+            def status():
+                return json.loads(at('ls', f'--id={first}'))[0].get('status')
+
+            def expect(what, said, label, badge):
+                wait(what, lambda: (status() == said, f'ls: {status()}'))
+                wait(what, lambda: (shown() == (label, badge), f'shown: {shown()}'))
+
+            watcher = subprocess.Popen([self.foot, '@', 'events', f'--id={first}'], env=env,
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+            seen = []
+            threading.Thread(
+                target=lambda: seen.extend(json.loads(line) for line in watcher.stdout),
+                daemon=True).start()
+            # (It's watching once it's told of a title)
+            pings = 0
+            while not seen:
+                pings += 1
+                at('set-title', f'--id={first}', f'ping {pings}')
+                time.sleep(.1)
+                if pings > 10 * TIMEOUT:
+                    raise Failure('events: nothing is told')
+            at('set-title', f'--id={first}')
+            say(f'sh {tmp}/title')
+
+            # Another tab has the keyboard: the first one's isn't looked at
+            second = int(at('launch', '--type=tab'))
+            wait('a tab', lambda: (
+                [t['id'] for t in json.loads(at('ls')) if t['focused']] == [second], 'not focused'))
+            focus(second)
+            expect('nothing said', None, '⌘1', '')
+
+            # foot @ status: a report for the terminal it's called in
+            say(f'{self.foot} @ status working --progress=40 Building it')
+            expect('working', {'state': 'working', 'progress': 40, 'message': 'Building it'},
+                   '◔ ⌘1', '')
+
+            # Who waits is counted in the Dock, and notified of
+            say(f'sh {tmp}/blocked')
+            expect('blocked', {'state': 'blocked', 'kind': 'permission', 'app': 'terraform',
+                               'message': 'Apply 3 changes?'}, '● ⌘1', '1')
+            got = json.loads(at('ls', '--match=status:blocked'))
+            if [t['id'] for t in got] != [first]:
+                raise Failure(f'ls --match=status:blocked: {got}')
+
+            say(f'{self.foot} @ status done All of it')
+            expect('done', {'state': 'done', 'message': 'All of it'}, '✓ ⌘1', '1')
+
+            def notified():
+                if not os.path.exists(out):
+                    return ''
+                with open(out) as f:
+                    return f.read()
+            expected = 'Permission needed|a title\nApply 3 changes?|Done|a title\nAll of it|'
+            wait('notified', lambda: (notified() == expected, repr(notified())))
+
+            # Seen, once its terminal has the keyboard; and at once, in that one
+            focus(first)
+            expect('seen', None, '⌘1', '')
+            say(f'{self.foot} @ status error It broke')
+            states = lambda: [e['state'] for e in seen if e['event'] == 'status']
+            expected = ['working', 'blocked', 'done', 'none', 'error', 'none']
+            wait('events', lambda: (states() == expected, f'{seen}'))
+            if status() is not None:
+                raise Failure(f'seen at once: {status()}')
+
+            # Progress alone (OSC 9;4), until the shell's next prompt
+            focus(second)
+            say(f'sh {tmp}/progress')
+            expect('progress', {'state': 'working', 'progress': 70}, '◑ ⌘1', '')
+            say(f'sh {tmp}/prompt')
+            expect('a prompt', None, '⌘1', '')
+            if notified() != 'Permission needed|a title\nApply 3 changes?|Done|a title\nAll of it|':
+                raise Failure(f'notified of more: {notified()!r}')
+
+            # What a status isn't
+            for args in (['busy'], ['working', '--progress=101'], ['blocked', '--kind=other'],
+                         ['done', 'two\nlines'], []):
+                if 'status: ' not in at('status', *args, expect=1):
+                    raise Failure(f'status {args}: no message')
+
+            # ... and for another terminal, from outside
+            at('status', f'--id={first}', 'blocked', '--kind=question', 'Which', 'one?')
+            expect('from outside', {'state': 'blocked', 'kind': 'question',
+                                    'message': 'Which one?'}, '● ⌘1', '1')
+
+            # Window > Show Next Waiting Terminal: that one; not without one
+            if 'Show Next Waiting Terminal\t⇧⌘U' not in at('commands'):
+                raise Failure(f'commands: {at("commands")}')
+            at('run', 'Show Next Waiting Terminal')
+            wait('the one that waits', lambda: (
+                [t['id'] for t in json.loads(at('ls')) if t['focused']] == [first], 'not shown'))
+            at('status', f'--id={first}', 'clear')
+            expect('cleared', None, '⌘1', '')
+            if 'Show Next Waiting Terminal' in at('commands'):
+                raise Failure('commands: Show Next Waiting Terminal, without one')
+
+            # What footd runs for a session without a window (macos/test-footd.py):
+            # foot's binary shows the notification, in foot.app. This one isn't
+            # there: no notification, and nothing else either
+            for args, status in ((('1f', 'Done', 'a title'), 1), (('1f',), 2)):
+                took = time.time()
+                at('--notify', *args, expect=status)
+                if time.time() - took > 3:
+                    raise Failure(f'foot @ --notify {args}: took {time.time() - took:.1f} s')
+        except Failure as failure:
+            failed = failure
+        finally:
+            if watcher is not None:
+                watcher.terminate()
+                watcher.wait(timeout=TIMEOUT)
+            ended = foot.poll()
+            foot.terminate()
+            out = foot.communicate()[0]
+
+        if failed is not None:
+            raise Failure(f'{failed}\nfoot (exit status: {ended}):\n{out}')
+        if 'ERROR' in out:
+            raise Failure(f'foot:\n{out}')
 
     def test_shell_integration(self):
         """zsh reads foot's integration, and the user's startup files after it"""
@@ -1135,6 +1546,137 @@ class Tests:
         if t.foot.returncode != 0:
             raise Failure(f'foot: exit code {t.foot.returncode}\n{out}')
 
+    def test_shortcuts(self):
+        """foot.ini's [macos-shortcuts]: a menu item has the key given there, and no other has it; foot > Change a Shortcut… writes it"""
+        t = self.Panes(self, 'shortcuts')
+        t.configure('[macos-shortcuts]\n'
+                    'Split Down = Cmd+Shift+y\n'
+                    'New Window=none\n'
+                    'Split Left=Mod4+n\n'
+                    'Bigger=Cmd+Shift+g\n'
+                    'Settings: Cursor: Beam=Cmd+Shift+b\n')
+        env = {'FOOT_CONTROL_SOCKET': os.path.join(t.tmp, 'c.sock')}
+        t.start(env=env)
+        out = ''
+
+        def at(*args, expect=0):
+            return run(self.foot, '@', *args, expect=expect, env=dict(ENV, **env))
+
+        def keys():
+            """The commands' shortcuts, by their titles"""
+            return {line.split('\t')[0]: (line.split('\t') + [''])[1]
+                    for line in at('commands').split('\n') if line}
+
+        def perform(action):
+            """Done by the driver, before anything else is asked of it"""
+            t.perform(action)
+            t.wait(action, lambda got: not os.path.exists(os.path.join(t.tmp, 'action')))
+
+        def lines():
+            with open(t.config) as f:
+                return f.read().split('[macos-shortcuts]\n')[-1].split('\n')
+
+        def wait(what, check):
+            deadline = time.time() + TIMEOUT
+            while not check():
+                if time.time() > deadline or t.foot.poll() is not None:
+                    raise Failure(f'{what}: foot.ini has {lines()}, the menus {keys()}')
+                time.sleep(.1)
+
+        def change(command, *pressed):
+            at('run', 'Change a Shortcut…')
+            perform(f'paletteType {command}')
+            for key in pressed:
+                perform(f'press {key}')
+
+        try:
+            t.wait('the window', lambda got: len(got) == 1 and subprocess.run(
+                [self.foot, '@', 'ls'], env=dict(ENV, **env), capture_output=True).returncode == 0)
+
+            # The file's keys, and none: who had a key that's another one's now is
+            # without it (New Window's Cmd+N is Split Left's; Split Down's own
+            # isn't there any more). An item with two keys has the one.
+            got = keys()
+            expected = {'Split Down': '⇧⌘Y', 'New Window': '', 'Split Left': '⌘N',
+                        'Split Right': '⌘D', 'New Tab': '⌘T', 'Bigger': '⇧⌘G',
+                        'Settings: Cursor: Beam': '⇧⌘B'}
+            if {title: got.get(title) for title in expected} != expected:
+                raise Failure(f'the menus\' keys: {got}')
+
+            # ... and they're those that work: in the menus that are there, and
+            # for one that's filled when it's opened (written to foot.ini here)
+            perform('press cmd+shift+y')
+            t.wait('Split Down, by its key', lambda got: len(got) == 2)
+            perform('press cmd+n')
+            t.wait('Split Left, by its key', lambda got: len(got) == 3)
+            if len({e['window'] for e in json.loads(at('ls'))}) != 1:
+                raise Failure(f'Cmd+N: a window, not a split: {at("ls")}')
+            perform('pressInMenus cmd+shift+b')
+            wait('a setting, by its key', lambda: 'style=beam' in open(t.config).read())
+            if lines()[:5] != ['Split Down = Cmd+Shift+y', 'New Window=none', 'Split Left=Mod4+n',
+                               'Bigger=Cmd+Shift+g', 'Settings: Cursor: Beam=Cmd+Shift+b']:
+                raise Failure(f'foot.ini, after a setting: {lines()}')
+
+            # Change a Shortcut: the command is chosen in the palette, and the key
+            # pressed. One that's another's is taken once it's pressed again
+            # (whose it was has its own again); without Cmd, it's none
+            change('split right', 'y', 'cmd+shift+y')
+            time.sleep(.5)
+            if 'Split Right=' in '\n'.join(lines()) or keys()['Split Right'] != '⌘D':
+                raise Failure(f'another one\'s key, pressed once: {lines()}, {keys()}')
+            perform('press cmd+shift+y')
+            wait('another one\'s key, pressed again',
+                 lambda: 'Split Right=Cmd+Shift+y' in lines() and
+                 not [line for line in lines() if line.startswith('Split Down')])
+            wait('the menus, after that', lambda: (keys()['Split Right'], keys()['Split Down']) == ('⇧⌘Y', '⇧⌘D'))
+            perform('press cmd+shift+y')
+            t.wait('Split Right, by its new key', lambda got: len(got) == 4)
+
+            # Its own key again: no line; none: a line, unless it has none of its own
+            change('split right', 'cmd+d')
+            wait('its own key', lambda: not [line for line in lines() if line.startswith('Split Right')])
+            wait('the menus, after that', lambda: keys()['Split Right'] == '⌘D')
+            change('split right', 'delete')
+            wait('none', lambda: 'Split Right=none' in lines())
+            wait('the menus, after that', lambda: keys()['Split Right'] == '')
+            change('split left', 'delete')
+            wait('none, without a key of its own',
+                 lambda: not [line for line in lines() if line.startswith('Split Left')])
+            wait('the menus, after that', lambda: (keys()['Split Left'], keys()['New Window']) == ('', ''))
+
+            # One of a menu that's filled when it's opened; and Escape: nothing
+            change('theme nord', 'cmd+shift+j')
+            wait('a theme\'s key', lambda: [line for line in lines()
+                                           if line.startswith('Theme: ') and line.endswith('nord=Cmd+Shift+j')])
+            wait('the menus, after that',
+                 lambda: [key for title, key in keys().items() if title.endswith(': nord')] == ['⇧⌘J'])
+            perform('press cmd+shift+j')
+            wait('a theme, by its key', lambda: [line for line in open(t.config).read().split('\n')
+                                                 if 'nord' in line and not line.startswith('Theme: ')])
+            # The quake terminal's is its hotkey (which needn't have Cmd)
+            change('quake terminal', 'ctrl+option+q')
+            wait('the hotkey', lambda: 'macos-quake-hotkey=Control+Option+q' in open(t.config).read().split('\n'))
+            wait('the menus, after that', lambda: keys()['Show Quake Terminal'] == '⌃⌥Q')
+
+            # A key that's a tab's (Cmd+2) is the item's, once it's given to it
+            change('split up', 'cmd+2')
+            wait('a digit', lambda: 'Split Up=Cmd+2' in lines())
+            wait('the menus, after that', lambda: keys()['Split Up'] == '⌘2')
+            perform('press cmd+2')
+            t.wait('Split Up, by its key', lambda got: len(got) == 5)
+
+            before = lines()
+            change('split up', 'escape')
+            perform('press cmd+shift+y')
+            time.sleep(.5)
+            if lines() != before or len(t.sizes()) != 5:
+                raise Failure(f'Escape: {lines()}, {len(t.sizes())} panes')
+        finally:
+            out = t.quit()
+
+        if t.foot.returncode != 0:
+            raise Failure(f'foot: exit code {t.foot.returncode}\n{out}')
+
     class Sessions:
         """foot with sessions (in a footd of its own), driven by macos/smoke-driver.m"""
 
@@ -1287,6 +1829,40 @@ class Tests:
                 raise Failure(f'foot @ ls --self, in a session: {listed!r}')
             t.wait('the launched session\'s end', lambda: len(t.sessions()) == 1, foot)
 
+            # launch --wait, and wait: footd says with what a session's
+            # program has exited; its window may be closed by then. With
+            # --hold it's still there, with all it wrote. One that's closed
+            # before: with what its program ends of then (a SIGHUP)
+            def at(*args, expect=0):
+                return run(self.foot, '@', *args, expect=expect, env=t.env)
+
+            at('launch', '--wait', '--type=split', '--keep-focus', 'sh', '-c', 'exit 7', expect=7)
+            held = int(at('launch', '--wait', '--hold', '--type=split', '--keep-focus', 'sh', '-c',
+                          'seq 1 3000; echo the end; kill -TERM $$', expect=143))
+            entry = [e for e in json.loads(at('ls')) if e['id'] == held][0]
+            if (entry.get('exited'), entry.get('exit_status')) != (True, 143) or \
+                    not at('get-text', f'--id={held}').rstrip().endswith('the end'):
+                raise Failure(f'launch --wait --hold, a session: {entry}, '
+                              f'{at("get-text", f"--id={held}")!r}')
+            at('wait', f'--id={held}', expect=143)
+            at('close', '--force', f'--id={held}')
+
+            # (1: wait came too late, there was no such terminal any more)
+            for delay in (.5, 2, 8, 30):
+                closed = int(at('launch', '--type=split', '--keep-focus', 'sh', '-c', 'sleep 100'))
+                t.wait('a session to close', lambda: len(t.sessions()) == 2, foot)
+                waiter = subprocess.Popen([self.foot, '@', 'wait', f'--id={closed}'], env=t.env,
+                                          stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                time.sleep(delay)
+                at('close', '--force', f'--id={closed}')
+                if waiter.wait(timeout=TIMEOUT) not in (1, 129):
+                    raise Failure(f'wait, for a session that\'s closed: exit code {waiter.returncode}')
+                t.wait('the end of the session waited for', lambda: len(t.sessions()) == 1, foot)
+                if waiter.returncode == 129:
+                    break
+            else:
+                raise Failure('wait, for a session that\'s closed: not with its program\'s SIGHUP')
+
             t.perform('splitRight:')
             t.wait('a split', lambda: len(t.shells()) == 2, foot)
             b = [pid for pid in t.shells() if pid != a][0]
@@ -1340,6 +1916,284 @@ class Tests:
                 raise Failure('a shell is still running')
         finally:
             t.done(foot)
+
+    def test_undo_close(self):
+        """Undo Close: a split, a tab and a window that were closed are there again, where they were, with what runs in them; later, it has ended"""
+        t = self.Sessions(self, 'undo-close')
+        t.env = dict(t.env, FOOT_UNDO_CLOSE='600')
+
+        def at(*args, expect=0):
+            return run(self.foot, '@', *args, expect=expect, env=t.env)
+
+        def can_undo():
+            return 'Undo Close' in [line.split('\t')[0] for line in at('commands').split('\n')]
+
+        def perform(action):
+            """Done by the driver, before anything else is asked of it"""
+            t.perform(action)
+            t.wait(action, lambda: not os.path.exists(os.path.join(t.tmp, 'action')), foot)
+
+        def terminal(shell):
+            """The terminal that shows the shell's session: its entry in foot @ ls, or None"""
+            session = [s['id'] for s in t.sessions() if s['pid'] == shell]
+            shown = [e for e in json.loads(at('ls'))
+                     if session and int(e.get('session', '0'), 16) == session[0]]
+            return shown[0] if len(shown) == 1 else None
+
+        def focus(shell):
+            at('focus', f'--id={terminal(shell)["id"]}')
+
+        def focused():
+            return [e['id'] for e in json.loads(at('ls')) if e['focused']]
+
+        def tabs(foot):
+            """The shells of each tab, in the tabs' order; and which of them is selected"""
+            path = os.path.join(t.tmp, 'windows')
+            if os.path.exists(path):
+                os.unlink(path)
+            perform('windows')
+            t.wait('the windows', lambda: os.path.exists(path), foot)
+            with open(path) as f:
+                windows = json.load(f)
+            shown = {}
+            for shell in t.shells():
+                entry = terminal(shell) if t.alive(shell) else None
+                if entry is not None:
+                    shown.setdefault(entry['window'], []).append(shell)
+
+            # (Not the window that's there so that foot doesn't exit without one)
+            for window in windows:
+                order = [sorted(shown.get(number, [])) for number in window['order']]
+                if spare[0] not in sum(order, []):
+                    return order, sorted(shown.get(window['selected'], []))
+            return [], None
+
+        def wait_tabs(what, order, selected=None):
+            def so():
+                now = tabs(foot)
+                return now[0] == order and selected in (None, now[1])
+            try:
+                t.wait(what, so, foot)
+            except Failure:
+                raise Failure(f'{what}: the tabs are {tabs(foot)}, not {order} (selected: {selected})')
+
+        def sizes(shells):
+            return {shell: t.size(shell) for shell in shells}
+
+        def new(action, others):
+            perform(action)
+            t.wait(action, lambda: len(t.shells()) == len(others) + 1 and os.path.exists(
+                f'{t.tmp}/size.{[pid for pid in t.shells() if pid not in others][0]}'), foot)
+            return [pid for pid in t.shells() if pid not in others][0]
+
+        def undo(what, shells):
+            at('run', 'Undo Close')
+            t.wait(f'{what}, again', lambda: all(terminal(shell) is not None for shell in shells) and
+                   all(s['attached'] for s in t.sessions() if s['pid'] in shells), foot)
+
+        spare = [None]
+        foot = t.start()
+        try:
+            t.wait('a shell', lambda: len(t.shells()) == 1 and os.path.exists(
+                f'{t.tmp}/size.{t.shells()[0]}'), foot)
+            wait_for(t.env['FOOT_CONTROL_SOCKET'])
+            a = t.shells()[0]
+            if can_undo():
+                raise Failure('Undo Close, with nothing closed')
+
+            # A split: closed, its shell runs on, for now; and it's there
+            # again, on the side it was, as large as it was
+            b = new('splitRight:', [a])
+            t.wait('the split\'s size', lambda: t.size(a)[1] < 100, foot)
+            were = sizes([a, b])
+            for closed, other, towards in ((b, a, 'selectSplitLeft:'), (a, b, 'selectSplitRight:')):
+                focus(closed)
+                perform('performClose:')
+                t.wait('the split closing', lambda: terminal(closed) is None and
+                       t.size(other)[1] == 100, foot)
+                if not t.alive(closed) or len(t.sessions()) != 2 or not can_undo():
+                    raise Failure(f'a split closed: its shell alive: {t.alive(closed)}, '
+                                  f'sessions: {t.sessions()}, Undo Close: {can_undo()}')
+                undo('the split', [a, b])
+                t.wait('the splits\' sizes', lambda: sizes([a, b]) == were, foot)
+                if focused() != [terminal(closed)['id']]:
+                    raise Failure('the split that\'s there again: not the focused one')
+                focus(other)
+                perform(towards)
+                if focused() != [terminal(other)['id']]:
+                    raise Failure(f'the split that\'s there again: not on its side ({towards})')
+                if can_undo() or len(t.shells()) != 2:
+                    raise Failure(f'Undo Close, done: still there, or new shells: {t.shells()}')
+
+            # A tab, between two others
+            c = new('newWindowForTab:', [a, b])
+            d = new('newWindowForTab:', [a, b, c])
+            wait_tabs('three tabs', [[a, b], [c], [d]], [d])
+            t.wait('the tab bar', lambda: t.size(a)[0] < 30, foot)
+            were = sizes([a, b, c, d])
+            focus(c)
+            perform('performClose:')
+            wait_tabs('the tab in the middle closing', [[a, b], [d]])
+            undo('the tab', [c])
+            wait_tabs('the tab, where it was', [[a, b], [c], [d]], [c])
+
+            # The first tab, a split after the other: what was closed last
+            # is there first; the tab is the first one again
+            focus(a)
+            perform('performClose:')
+            wait_tabs('the first tab\'s split closing', [[b], [c], [d]])
+            perform('performClose:')
+            wait_tabs('the first tab closing', [[c], [d]])
+            undo('the first tab', [b])
+            wait_tabs('the first tab, where it was', [[b], [c], [d]], [b])
+            undo('its split', [a])
+            wait_tabs('its split, where it was', [[a, b], [c], [d]], [a, b])
+            t.wait('the sizes', lambda: sizes([a, b, c, d]) == were, foot)
+            focus(b)
+            perform('selectSplitLeft:')
+            if focused() != [terminal(a)['id']]:
+                raise Failure('the first tab\'s split: not on its side')
+
+            # The window, with all its tabs: as one. (Another window: foot
+            # that isn't the application exits without one)
+            e = spare[0] = new('newWindow:', [a, b, c, d])
+            focus(a)
+            at('run', 'Close Window')
+            t.wait('the window closing', lambda: len(json.loads(at('ls'))) == 1, foot)
+            if not all(t.alive(shell) for shell in (a, b, c, d)):
+                raise Failure('a window closed: a shell has ended')
+            undo('the window', [a, b, c, d])
+            wait_tabs('the window, as it was', [[a, b], [c], [d]], [a, b])
+            t.wait('the sizes', lambda: sizes([a, b, c, d]) == were, foot)
+            if can_undo() or t.shells() != sorted([a, b, c, d, e]):
+                raise Failure(f'Undo Close, done: still there, or new shells: {t.shells()}')
+
+            # What a script closes isn't the user's to undo
+            for shell in (d, e):
+                at('close', f'--id={terminal(shell)["id"]}')
+                t.wait('a window closed by a script', lambda: not t.alive(shell), foot)
+            if can_undo():
+                raise Failure('Undo Close, for what foot @ close closed')
+
+            # foot quits: what was closed has ended, the rest runs on
+            focus(c)
+            perform('performClose:')
+            wait_tabs('the last tab closing', [[a, b]])
+            perform('terminate:')
+            t.finish(foot, 'quitting')
+            t.wait('the closed tab\'s shell ending', lambda: not t.alive(c))
+            if sorted(s['pid'] for s in t.sessions()) != sorted([a, b]):
+                raise Failure(f'after quitting: {t.sessions()}')
+
+            # Some seconds later, it's too late: the program has ended
+            t.env = dict(t.env, FOOT_UNDO_CLOSE='2')
+            foot = t.start()
+            t.wait('attached again', lambda: all(s['attached'] for s in t.sessions()), foot)
+            wait_for(t.env['FOOT_CONTROL_SOCKET'])
+            focus(b)
+            perform('performClose:')
+            t.wait('the split closing', lambda: terminal(b) is None, foot)
+            t.wait('its shell ending', lambda: not t.alive(b), foot)
+            if can_undo() or len(t.sessions()) != 1:
+                raise Failure(f'Undo Close, too late: {t.sessions()}')
+            at('run', 'Undo Close', expect=1)
+            perform('quitEndingSessions:')
+            t.finish(foot, 'quitting, ending the sessions')
+        finally:
+            t.done(foot)
+            if os.path.exists(t.sock):
+                subprocess.run(['pkill', '-f', '--', f'--socket={t.sock}'])
+
+    def test_restart(self):
+        """The Mac restarts (footd is told to quit): the next foot's windows are as they were, with what they showed, and new shells where the old ones were"""
+        t = self.Sessions(self, 'restart')
+
+        def at(*args, expect=0):
+            return run(self.foot, '@', *args, expect=expect, env=t.env)
+
+        def perform(action):
+            t.perform(action)
+            t.wait(action, lambda: not os.path.exists(os.path.join(t.tmp, 'action')), foot)
+
+        def running():
+            return [pid for pid in t.shells() if t.alive(pid)]
+
+        def new(start, count):
+            start()
+            t.wait('a new shell', lambda: len(running()) == count and all(
+                os.path.exists(f'{t.tmp}/size.{pid}') for pid in running()), foot)
+
+        def cwd(pid):
+            out = run('lsof', '-a', '-p', str(pid), '-d', 'cwd', '-Fn')
+            return [line[1:] for line in out.splitlines() if line.startswith('n')][0]
+
+        def shown():
+            """What each terminal shows, by its marker"""
+            texts = {}
+            for entry in json.loads(at('ls')):
+                text = at('get-text', f'--id={entry["id"]}')
+                for marker in re.findall(r'marker-\d', text):
+                    texts[marker] = text
+            return texts
+
+        foot = t.start()
+        try:
+            t.wait('a shell', lambda: len(t.shells()) == 1, foot)
+            wait_for(t.env['FOOT_CONTROL_SOCKET'])
+
+            # A split, a tab, and a tab in another directory
+            new(lambda: perform('splitRight:'), 2)
+            new(lambda: perform('newWindowForTab:'), 3)
+            new(lambda: subprocess.run([self.foot, '@', 'launch', '--type=tab'], cwd='/usr', env=t.env,
+                                       check=True, timeout=TIMEOUT, stdout=subprocess.DEVNULL), 4)
+            for number, entry in enumerate(json.loads(at('ls'))):
+                at('send-text', f'--id={entry["id"]}', f'marker-{number}')
+            t.wait('what was typed', lambda: len(shown()) == 4, foot)
+            time.sleep(.5)
+
+            old = running()
+            layout = t.windows(foot)
+            sizes = sorted(t.size(pid) for pid in old)
+            directories = sorted(cwd(pid) for pid in old)
+            if layout != [(3, 1), (3, 1), (3, 2)] or '/usr' not in directories:
+                raise Failure(f'windows (tabs, panes): {layout}, in {directories}')
+            footd_pid = t.footd_pid(old[0])
+
+            # foot quits; then footd is told to (as all are, when the user logs out)
+            perform('terminate:')
+            t.finish(foot, 'quitting')
+            os.kill(footd_pid, signal.SIGTERM)
+            t.wait('footd, and its shells, ending', lambda: not t.alive(footd_pid) and not running())
+            kept = t.sock + '.state'
+            if not os.path.isdir(kept) or len(os.listdir(kept)) != 4:
+                raise Failure('footd was told to quit: its sessions aren\'t kept')
+
+            # The next foot: the windows, what they showed, new shells in the
+            # directories and sizes of the old ones
+            foot = t.start()
+            t.wait('new shells', lambda: len(running()) == 4 and all(
+                os.path.exists(f'{t.tmp}/size.{pid}') for pid in running()), foot)
+            wait_for(t.env['FOOT_CONTROL_SOCKET'])
+            t.wait('the windows, as they were', lambda: t.windows(foot) == layout, foot)
+            t.wait('what they showed', lambda: len(shown()) == 4 and all(
+                '[Restored: what ran here has ended]' in text for text in shown().values()), foot)
+            t.wait('their sizes', lambda: sorted(t.size(pid) for pid in running()) == sizes, foot)
+            if sorted(cwd(pid) for pid in running()) != directories:
+                raise Failure(f'the new shells are in {sorted(cwd(pid) for pid in running())}, '
+                              f'the old ones were in {directories}')
+            if any(pid in old for pid in running()):
+                raise Failure('an old shell runs')
+            sessions = t.sessions()
+            if len(sessions) != 4 or not all(s['attached'] and not s['kept'] for s in sessions):
+                raise Failure(f'the sessions, created again: {sessions}')
+            t.wait('what was kept, forgotten', lambda: not os.path.exists(kept), foot)
+
+            perform('quitEndingSessions:')
+            t.finish(foot, 'quitting, ending the sessions')
+        finally:
+            t.done(foot)
+            if os.path.exists(t.sock):
+                subprocess.run(['pkill', '-f', '--', f'--socket={t.sock}'])
 
     def test_sessions_ending(self):
         """Sessions: Quit and End Sessions ends those no window shows too; a busy footd is kept, a crashed one replaced"""
@@ -1653,6 +2507,375 @@ class Tests:
                     subprocess.run(['pkill', '-f', '--', f'--socket={sock}'])
             t.done(None)
 
+        if failure is not None:
+            raise Failure(f'{failure}\n{out}')
+        for line in out.splitlines():
+            if 'Sanitizer' in line or 'runtime error' in line:
+                raise Failure(f'foot:\n{out}')
+
+    def test_remote_control(self):
+        """foot @ on another machine: a program there opens splits and windows there, waits for them and reads them; nothing of this Mac's is its"""
+        t = self.Sessions(self, 'remote_control')
+        tmp = t.tmp
+
+        # "Another machine", as test_ports'
+        footd = os.path.join(os.path.dirname(self.foot), 'footd')
+        remote_sock = os.path.join(tmp, 'r.sock')
+        ssh = os.path.join(tmp, 'ssh')
+        with open(ssh, 'w') as f:
+            f.write('#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\n'
+                    f'exec "{footd}" --bridge --socket="{remote_sock}"\n')
+        os.chmod(ssh, 0o755)
+        os.mkdir(os.path.join(tmp, '.ssh'))
+        with open(os.path.join(tmp, '.ssh', 'config'), 'w') as f:
+            f.write('Host testhost\n')
+        os.makedirs(os.path.join(tmp, '.config', 'foot'))
+        with open(os.path.join(tmp, '.config', 'foot', 'foot.ini'), 'w') as f:
+            f.write('shell=/bin/sh\nlogin-shell=no\n')
+        work = os.path.join(tmp, 'work')
+        os.mkdir(work)
+
+        # What's opened in the browser: the launcher's arguments
+        opened = os.path.join(tmp, 'opened')
+        launch = os.path.join(tmp, 'launch')
+        with open(launch, 'w') as f:
+            f.write(f'#!/bin/sh\necho "$@" >> {opened}\n')
+        os.chmod(launch, 0o755)
+        with open(t.config, 'a') as f:
+            f.write(f'[url]\nlaunch={launch} ${{url}}\n')
+
+        # A server "there": its port is taken here, so it's another one here
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(8)
+        port = listener.getsockname()[1]
+
+        env = dict(t.env, HOME=tmp, XDG_CONFIG_HOME=os.path.join(tmp, '.config'), FOOTD_SSH=ssh,
+                   FOOTD_LINGER='500', FOOT_UNDO_CLOSE='600')
+        foot = subprocess.Popen(
+            [self.foot, f'--config={t.config}', '--window-size-chars=100x30'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, env=env)
+
+        def at(*args):
+            return run(self.foot, '@', *args, env=env)
+
+        def terminals():
+            return json.loads(at('ls'))
+
+        try:
+            wait_for(env['FOOT_CONTROL_SOCKET'])
+            t.wait('the first window', lambda: len(terminals()) == 1, foot)
+            here = terminals()[0]['id']
+
+            titles = [line.split('\t')[0] for line in at('commands').split('\n')]
+            on = [title for title in titles
+                  if title.startswith('New Window on') and 'testhost' in title]
+            if len(on) != 1:
+                raise Failure(f'no New Window on testhost: {titles}')
+            at('run', on[0])
+            t.wait('a window there', lambda: any(
+                e.get('host') == 'testhost' for e in terminals()), foot)
+            there = [e['id'] for e in terminals() if e.get('host') == 'testhost'][0]
+
+            step = [0]
+
+            def typed(command, expect=0):
+                """Typed into the shell there; what it wrote, once it has exited as expected"""
+                step[0] += 1
+                out = os.path.join(tmp, f'out.{step[0]}')
+                mark = f'step-{step[0]}-is'
+                subprocess.run(
+                    [self.foot, '@', 'send-text', '--stdin', f'--id={there}'],
+                    input=f'{command} > {out} 2>&1; echo {mark}-$?\r'.encode(),
+                    env=env, check=True, timeout=TIMEOUT)
+                found = []
+
+                def done():
+                    found[:] = re.findall(rf'{mark}-(\d+)', at('get-text', f'--id={there}'))
+                    return found
+                t.wait(f'{command!r} there', done, foot)
+                with open(out) as f:
+                    text = f.read()
+                if int(found[0]) != expect:
+                    raise Failure(f'{command!r} there: {found[0]}, expected {expect}: {text!r}')
+                return text
+
+            # Its terminals are that machine's: not the one here
+            listed = json.loads(typed('foot @ ls'))
+            if [(e['id'], e.get('host'), e['self']) for e in listed] != [(there, 'testhost', True)]:
+                raise Failure(f'foot @ ls there: {listed}')
+            if json.loads(typed('foot @ ls --self'))[0]['id'] != there:
+                raise Failure('foot @ ls --self there')
+            for command in (f'foot @ get-text --id={here}', f'foot @ send-text --id={here} x',
+                            f'foot @ close --id={here}', f'foot @ focus --id={here}',
+                            "foot @ ls --match=id:%d" % here):
+                if 'no' not in typed(command, expect=1):
+                    raise Failure(f'{command!r} there: answered')
+            if len(terminals()) != 2:
+                raise Failure(f'the terminal here, after foot @ there: {terminals()}')
+
+            # Nor are the menus
+            for command in ('foot @ commands', "foot @ run 'New Window'"):
+                if 'only on the Mac itself' not in typed(command, expect=1):
+                    raise Failure(f'{command!r} there: answered')
+
+            # A split, there: where it's asked, in its directory; waited
+            # for, with its exit status; and read
+            typed(f'cd {work}')
+            split = typed("foot @ launch --wait --hold --type=split --title=a-split "
+                          "sh -c 'pwd; echo from-there; exit 6'", expect=6).strip()
+            entry = [e for e in terminals() if str(e['id']) == split]
+            if len(entry) != 1 or entry[0].get('host') != 'testhost' or \
+                    entry[0]['title'] != 'a-split' or entry[0].get('exit_status') != 6:
+                raise Failure(f'a split launched there: {split!r}: {terminals()}')
+            text = typed(f'foot @ get-text --id={split}')
+            if f'{work}\n' not in text or 'from-there' not in text:
+                raise Failure(f'a split launched there: {text!r}')
+            typed(f'foot @ close --force --id={split}')
+            t.wait('the split closing', lambda: len(terminals()) == 2, foot)
+
+            # A window: there too (never here), typed into from there
+            window = typed("foot @ launch --title=a-window sh -c 'read x; echo \"got $x\"; "
+                           "sleep 100'").strip()
+            entry = [e for e in terminals() if str(e['id']) == window]
+            if len(entry) != 1 or entry[0].get('host') != 'testhost':
+                raise Failure(f'a window launched there: {window!r}: {terminals()}')
+            typed(f"foot @ send-text --id={window} 'hello\\r'")
+            t.wait('what was typed from there', lambda: 'got hello' in at(
+                'get-text', f'--id={window}'), foot)
+            if typed(f'foot @ wait --id={window} --timeout=0.5', expect=124).strip() != \
+                    'foot @: wait: still running after 0.5 s':
+                raise Failure('foot @ wait --timeout there')
+
+            # What happens: in that machine's terminals
+            events = os.path.join(tmp, 'events')
+            subprocess.run(
+                [self.foot, '@', 'send-text', '--stdin', f'--id={there}'],
+                input=f'foot @ events --timeout=4 > {events}; echo events-are-$?\r'.encode(),
+                env=env, check=True, timeout=TIMEOUT)
+            time.sleep(1.5)
+            at('set-title', f'--id={here}', 'a title here')
+            at('set-title', f'--id={window}', 'a title there')
+            t.wait('the events there', lambda: 'events-are-0' in at(
+                'get-text', f'--id={there}'), foot)
+            with open(events) as f:
+                told = [json.loads(line) for line in f]
+            if [(e['event'], e['id'], e.get('title')) for e in told] != \
+                    [('title', int(window), 'a title there')]:
+                raise Failure(f'foot @ events there: {told}')
+
+            typed(f'foot @ close --force --id={window}')
+            t.wait('the window closing', lambda: len(terminals()) == 2, foot)
+
+            # Its browser is the Mac's: a web page (nothing else), and a
+            # server of its own through a port here
+            def urls():
+                if not os.path.exists(opened):
+                    return []
+                with open(opened) as f:
+                    return f.read().splitlines()
+
+            typed('"$BROWSER" https://example.com/a?b=1')
+            t.wait('a page being opened', lambda: urls() == ['https://example.com/a?b=1'], foot)
+            for url in ('file:///etc/passwd', 'x-apple.systempreferences:', 'example.com', ''):
+                if 'not a web page' not in typed(f"foot @ open '{url}'", expect=1):
+                    raise Failure(f'foot @ open {url!r} there: answered')
+            typed(f'foot @ open http://localhost:{port}/c')
+            t.wait('its own server being opened', lambda: len(urls()) == 2, foot)
+            match = re.fullmatch(r'http://localhost:(\d+)/c', urls()[1])
+            if match is None or int(match.group(1)) == port:
+                raise Failure(f'opened: {urls()[1]!r}, not with the port here')
+
+            # Files dropped on its window are copied to that machine (into a
+            # folder next to footd's socket there), and it's their paths there
+            # that are pasted
+            dropped = os.path.join(tmp, 'dropped')
+            sources = os.path.join(tmp, 'on the Mac')
+            os.mkdir(sources)
+            shot = os.path.join(sources, 'a shot.png')
+            notes = os.path.join(sources, 'notes.txt')
+            content = os.urandom(300000)
+            with open(shot, 'wb') as f:
+                f.write(content)
+            with open(notes, 'w') as f:
+                f.write('notes\n')
+            number = [e['window'] for e in terminals() if e['id'] == there][0]
+
+            def drop(what):
+                t.perform(f'drop {number} {what}')
+                t.wait('the drop', lambda: not os.path.exists(os.path.join(tmp, 'action')), foot)
+
+            def files():
+                return sorted(os.listdir(dropped)) if os.path.isdir(dropped) else []
+
+            pasted = os.path.join(tmp, 'pasted')
+            subprocess.run(
+                [self.foot, '@', 'send-text', '--stdin', f'--id={there}'],
+                input=f'read -r line; echo "$line" > {pasted}; echo pasted-is-$?\r'.encode(),
+                env=env, check=True, timeout=TIMEOUT)
+            drop(f'{shot}\n{notes}')
+            t.wait('the files there', lambda: files() == ['a shot.png', 'notes.txt'], foot)
+            t.wait('their paths', lambda: 'notes.txt' in at('get-text', f'--id={there}'), foot)
+            at('send-key', f'--id={there}', 'enter')
+            t.wait('what was pasted', lambda: 'pasted-is-0' in at('get-text', f'--id={there}'), foot)
+            with open(pasted) as f:
+                paths = shlex.split(f.read())
+            if paths != [os.path.join(dropped, 'a shot.png'), os.path.join(dropped, 'notes.txt')]:
+                raise Failure(f'pasted for the files dropped: {paths}')
+            with open(paths[0], 'rb') as f:
+                if f.read() != content:
+                    raise Failure('the file there: not the one dropped')
+
+            # A picture that isn't a file (a screenshot in the clipboard): a file there
+            drop('PNG')
+            t.wait('the picture there', lambda: len(files()) == 3, foot)
+            picture = [name for name in files() if name.startswith('pasted-')]
+            if len(picture) != 1 or not picture[0].endswith('.png'):
+                raise Failure(f'the picture there: {files()}')
+            with open(os.path.join(dropped, picture[0]), 'rb') as f:
+                if f.read() != b'\x89PNG, for a test':
+                    raise Failure('the picture there: not the one dropped')
+            t.wait('its path', lambda: picture[0] in at('get-text', f'--id={there}'), foot)
+            at('send-key', f'--id={there}', 'ctrl+u')
+
+            # A folder isn't copied (a sheet says so)
+            drop(sources)
+            time.sleep(.5)
+            if len(files()) != 3:
+                raise Failure(f'a folder dropped: {files()}')
+
+            # Its window closed, and opened again (Edit > Undo Close): the
+            # session there is the one it was, with what it has written
+            def there_now():
+                return [e['id'] for e in terminals() if e.get('host') == 'testhost']
+
+            at('focus', f'--id={there}')
+            at('run', 'Close Window')
+            t.wait('the window there closing', lambda: there_now() == [], foot)
+            at('run', 'Undo Close')
+            t.wait('the window there, again', lambda: len(there_now()) == 1, foot)
+            t.wait('what it showed', lambda: 'pasted-is-0' in at(
+                'get-text', f'--id={there_now()[0]}'), foot)
+            there = there_now()[0]
+            if typed('echo still-$((6 * 7))').strip() != 'still-42':
+                raise Failure('the window there, again: its shell doesn\'t answer')
+        except Failure as e:
+            failure = e
+        else:
+            failure = None
+        finally:
+            listener.close()
+            if foot.poll() is None:
+                foot.kill()
+            out, _ = foot.communicate()
+            for sock in t.sock, remote_sock:
+                if os.path.exists(sock):
+                    subprocess.run(['pkill', '-f', '--', f'--socket={sock}'])
+            t.done(None)
+
+        if failure is not None:
+            raise Failure(f'{failure}\n{out}')
+        for line in out.splitlines():
+            if 'Sanitizer' in line or 'runtime error' in line:
+                raise Failure(f'foot:\n{out}')
+        if 'on the Mac: not copied to testhost: Only files' not in out:
+            raise Failure(f'a folder dropped: nothing said\n{out}')
+
+    def test_remote_kept(self):
+        """Sessions on another machine: when footd is gone (the Mac restarted), the next foot shows them again, as they are"""
+        t = self.Sessions(self, 'remote_kept')
+        tmp = t.tmp
+
+        # "Another machine", as test_ports'
+        footd = os.path.join(os.path.dirname(self.foot), 'footd')
+        remote_sock = os.path.join(tmp, 'r.sock')
+        ssh = os.path.join(tmp, 'ssh')
+        with open(ssh, 'w') as f:
+            f.write('#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\n'
+                    f'exec "{footd}" --bridge --socket="{remote_sock}"\n')
+        os.chmod(ssh, 0o755)
+        os.mkdir(os.path.join(tmp, '.ssh'))
+        with open(os.path.join(tmp, '.ssh', 'config'), 'w') as f:
+            f.write('Host testhost\n')
+        os.makedirs(os.path.join(tmp, '.config', 'foot'))
+        with open(os.path.join(tmp, '.config', 'foot', 'foot.ini'), 'w') as f:
+            f.write('shell=/bin/sh\nlogin-shell=no\n')
+
+        env = dict(t.env, HOME=tmp, XDG_CONFIG_HOME=os.path.join(tmp, '.config'), FOOTD_SSH=ssh,
+                   FOOTD_LINGER='500')
+        control = env['FOOT_CONTROL_SOCKET']
+        kept = t.sock + '.kept'
+
+        def start():
+            if os.path.exists(control):
+                os.unlink(control)
+            foot = subprocess.Popen(
+                [self.foot, f'--config={t.config}', '--window-size-chars=100x30'],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, env=env)
+            wait_for(control)
+            return foot
+
+        def at(*args):
+            return run(self.foot, '@', *args, env=env)
+
+        def there():
+            return [e['id'] for e in json.loads(at('ls')) if e.get('host') == 'testhost']
+
+        outs = []
+        foot = start()
+        try:
+            t.wait('the first window', lambda: len(json.loads(at('ls'))) == 1, foot)
+            titles = [line.split('\t')[0] for line in at('commands').split('\n')]
+            on = [title for title in titles
+                  if title.startswith('New Window on') and 'testhost' in title]
+            if len(on) != 1:
+                raise Failure(f'no New Window on testhost: {titles}')
+            at('run', on[0])
+            t.wait('a window there', lambda: len(there()) == 1, foot)
+            at('send-text', f'--id={there()[0]}', 'echo it-was-$((6 * 7))\\r')
+            t.wait('its output', lambda: 'it-was-42' in at(
+                'get-text', f'--id={there()[0]}'), foot)
+            t.wait('the session being kept', lambda: os.path.exists(kept), foot)
+
+            # footd is gone, as when the Mac is switched off; its windows
+            # end, and foot with them. The session runs on, there
+            for pid in run('pgrep', '-f', '--', f'--socket={t.sock}').split():
+                os.kill(int(pid), signal.SIGKILL)
+            try:
+                outs.append(foot.communicate(timeout=TIMEOUT)[0])
+            except subprocess.TimeoutExpired:
+                raise Failure('footd is gone: foot did not exit')
+            if not os.path.exists(remote_sock):
+                raise Failure('the other machine\'s footd is gone too')
+
+            # The next foot: its window is there again, with what it showed
+            foot = start()
+            t.wait('the window there, again', lambda: len(there()) == 1, foot)
+            t.wait('what it showed', lambda: 'it-was-42' in at(
+                'get-text', f'--id={there()[0]}', '--scrollback'), foot)
+            at('send-text', f'--id={there()[0]}', 'echo and-is-$((6 * 8))\\r')
+            t.wait('its output now', lambda: 'and-is-48' in at(
+                'get-text', f'--id={there()[0]}'), foot)
+
+            # It ends: nothing is kept any more
+            at('send-text', f'--id={there()[0]}', 'exit\\r')
+            t.wait('the session\'s end', lambda: not os.path.exists(kept), foot)
+        except Failure as e:
+            failure = e
+        else:
+            failure = None
+        finally:
+            if foot.poll() is None:
+                foot.kill()
+            outs.append(foot.communicate()[0])
+            for sock in t.sock, remote_sock:
+                if os.path.exists(sock):
+                    subprocess.run(['pkill', '-f', '--', f'--socket={sock}'])
+            t.done(None)
+
+        out = '\n'.join(outs)
         if failure is not None:
             raise Failure(f'{failure}\n{out}')
         for line in out.splitlines():

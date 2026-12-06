@@ -390,6 +390,7 @@ fdm_ptmx(struct fdm *fdm, int fd, int events, void *data)
         del_utmp_record(term->conf, term->reaper, term->ptmx);
         fdm_del(fdm, fd);
         term->ptmx = -1;
+        wayl_pty_closed(term);
 
         /*
          * Normally, we do *not* want to shutdown when the PTY is
@@ -1686,6 +1687,7 @@ fdm_client_terminated(struct reaper *reaper, pid_t pid, int status, void *data)
 
     term->shutdown.client_has_terminated = true;
     term->shutdown.exit_status = status;
+    wayl_program_exited(term, status);
 
     if (term->shutdown.terminate_timeout_fd >= 0) {
         fdm_del(term->fdm, term->shutdown.terminate_timeout_fd);
@@ -2268,6 +2270,10 @@ term_reset(struct terminal *term, bool hard)
 
     if (!hard)
         return;
+
+#if defined(__APPLE__) || defined(FOOT_HEADLESS)
+    wayl_hard_reset(term);
+#endif
 
     const struct color_theme *theme = NULL;
 
@@ -3859,6 +3865,7 @@ term_flash(struct terminal *term, unsigned duration_ms)
 void
 term_bell(struct terminal *term)
 {
+    wayl_bell(term);
 
     if (!term->bell_action_enabled)
         return;

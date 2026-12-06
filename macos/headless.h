@@ -38,6 +38,23 @@ struct terminal *headless_term_new(
     void (*shutdown_cb)(void *data, int exit_code), void *shutdown_data);
 
 /*
+ * 'cb' is called when what runs in a terminal has exited, with
+ * waitpid()'s status, before the terminal is gone ('shutdown_cb' has
+ * the exit code only: a signal's number is one too). Not when the
+ * terminal is shut down first: then it isn't waited for here.
+ */
+void headless_on_exit(void (*cb)(struct terminal *term, int status));
+
+/*
+ * 'cb' is called with what a terminal's programs want the user to know:
+ * a notification of theirs (OSC 9, 99, 777), and that one waits for the
+ * user, is done, or failed (status.h). A window that shows the terminal
+ * tells it itself.
+ */
+void headless_on_notification(
+    void (*cb)(struct terminal *term, const char *title, const char *body));
+
+/*
  * Feeds the terminal what its programs wrote (as the PTY reader of a
  * window would).
  */

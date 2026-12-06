@@ -61,7 +61,44 @@ menu item is in the palette and scriptable; nothing is listed twice.
 A command is for the terminal it's called in (the caller's process, by
 its controlling terminal or its ancestors), else the focused one; a
 caller in a terminal that isn't the focused one never takes the focus
-(one outside of foot's terminals does, as the menus).
+(one outside of foot's terminals does, as the menus). `wait` (and
+`launch --wait`) is answered once the terminal's program has exited,
+with its exit status: a session's is footd's to say (ENDED, relayed
+from other machines too), around when its window's socket is closed.
+`events` isn't answered: its client is told what happens in the
+terminals (`event()` there; a new kind of event is a call of it).
+In a session (so on other machines, where there's no foot), a program's
+`foot @` goes through footd (`control_client_via_footd()`: COMMAND,
+COMMANDED, CANCEL; footd is `foot` in the sessions' PATH), which
+passes it on to the foot whose window it is (`macos/session.c`, then
+`control_session_command()`). Called on another machine, a command is
+for that machine's terminals only (`in_scope()`), launches there, and
+has no menus: a new command needs that scope too. `$BROWSER` there is
+footd as `foot-open`: `foot @ open`, web pages only. `meson test footd`
+and `macos/smoke-test.py build/macos remote_control` check it.
+For coding agents that run in foot: foot > Set Up foot for Agents…
+(`macos/agents.m`) writes them a skill (`macos/agents/SKILL.md`) that
+points to `foot @ skill`, which prints `macos/agents/guide.md`: what
+`foot @` can do belongs in that guide too. On a server, `foot @ skill
+--install` writes it (`macos/agents-install.c`, which the menu item
+uses too). Tests: `FOOT_AGENTS_HOME`.
+
+Status: what a terminal's programs say about themselves (they work,
+wait for the user, are done, failed) is the core's to keep
+(`macos/status.c`, in foot and footd: OSC 7501 reports, OSC 9;4
+progress; called from `osc.c`), and part of a window's snapshot.
+A session without a window (foot has quit) still tells the user:
+footd runs foot's binary for the notification (`notify()` in
+`macos/footd.c`, `foot @ --notify`: `macos/notify-detached.m`;
+tests: `$FOOTD_NOTIFY` is run instead), a program's own
+notifications too.
+`macos/status-view.m` shows it: a sign in the tab (`tabs.m`; nothing
+that moves), the Dock's count, a notification; and it says when what
+was done has been seen (the terminal has the keyboard; SEEN tells
+footd). `foot @ status` is a report for a program without a terminal
+to write to (an agent's commands; STATUS for footd). `meson test
+sessions` checks the protocol and the snapshots, `meson test footd`
+SEEN and STATUS, `macos/smoke-test.py build/macos status` what's shown.
 
 Settings: foot > Settings (`macos/settings.m`) has options of foot.ini
 to choose from. foot.ini stays what's true: the menu is built from the
@@ -70,10 +107,26 @@ which keeps the rest of the file; View > Theme uses it too) and reloads
 the configuration (`macos/reload.m`). A new setting is an item there.
 `macos/smoke-test.py build/macos settings` checks it.
 
+Shortcuts: the menus' keys are the user's to change
+(`macos/shortcuts.m`). foot.ini's `[macos-shortcuts]` has a command's
+title (the palette's: `palette_title()`) and its key, and foot > Change
+a Shortcut… writes it: the command is chosen in the palette
+(`palette_pick()`), then the key is pressed. A new menu item needs
+nothing for that. A menu that's filled when it's opened calls
+`shortcuts_menu_filled()` then; if it tells AppKit that it has no keys
+(`menuHasKeyEquivalent:`), it asks `shortcuts_menu_key()` there. AppKit
+lets a key be one item's only: the item that had it as foot's own is
+without one. For a terminal that has the keyboard, the key is handled
+before AppKit sees it (`shortcuts_perform()`, from `macos/view.m`).
+`macos/smoke-test.py build/macos shortcuts` checks it.
+
 Persistent sessions: the programs run in footd (`macos/footd.c`), a
 daemon foot starts; a window's terminal reads footd's socket instead of
 a PTY (`macos/session.c`), and the windows' layout is kept by footd
-(`macos/session-layout.m`). footd keeps each session's state in foot's
+(`macos/session-layout.m`; Edit > Undo Close too: a closed pane's
+session ends some seconds later, and until then it's opened again
+where it was; `macos/smoke-test.py build/macos undo_close`, and
+`FOOT_UNDO_CLOSE=<seconds>` for tests). footd keeps each session's state in foot's
 terminal core without a window (`macos/headless.c`), and sends it to a
 window that attaches (`macos/snapshot.c`). Only foot as the application
 uses sessions; tests enable them with `FOOT_SESSIONS_SOCKET=<path>` (a
@@ -89,7 +142,16 @@ and relays the windows' sockets as channels over that stream
 (`macos/session-mux.c`). `meson test footd` covers it with a second
 footd and a script for ssh (`$FOOTD_SSH`). Shell > Connections
 (`macos/connections.m`) lists the machines, with footd's connections to
-them as they change (WATCH/REMOTES). Passwords: footd runs ssh with
+them as they change (WATCH/REMOTES). Which sessions run on other
+machines is kept in a file next to footd's socket (`kept_write()`,
+with the layout): the footd after a restart of the Mac lists them
+again, and the windows attach (`meson test footd`;
+`macos/smoke-test.py build/macos remote_kept`). The sessions on this
+Mac end with it, but not what they showed: footd writes each one's
+state to a folder next to its socket when it's told to quit
+(`state_save()`), the next one lists them as kept, and the window that
+would attach creates the session again with it (`state_restore()`;
+`meson test footd`, `macos/smoke-test.py build/macos restart`). Passwords: footd runs ssh with
 itself as `SSH_ASKPASS` (`macos/footd-askpass.c`), and asks foot
 (ASK/ANSWER), which asks in a window (`macos/login.m`, the Keychain).
 Ports: a machine's port is opened on the Mac (FORWARD/FORWARDED): footd
@@ -98,7 +160,12 @@ channel of its own, which the bridge connects to the port there
 (CONNECT; `macos/footd-ports.c`, which also lists the ports programs
 listen on: PORTS/LISTENING). In foot, that's `macos/ports.m`: Cmd+click
 on a URL of the machine itself (`localhost`) in a window there, and
-Shell > Open Port of. What the bridge can do is `FOOTD_BRIDGE_LEVEL`
+Shell > Open Port of. Files: what's dropped on a window there, or pasted as a file (a
+picture in the clipboard too), is copied to that machine and pasted
+as its path there (`macos/upload.m`; UPLOAD/UPLOADED, in pieces,
+which the bridge writes: `macos/footd-upload.c`). `meson test footd`
+and `macos/smoke-test.py build/macos remote_control` check it.
+What the bridge can do is `FOOTD_BRIDGE_LEVEL`
 (an older footd there is replaced). `macos/smoke-test.py build/macos
 ports` checks it with windows.
 If footd isn't there, footd
@@ -120,7 +187,9 @@ release` runs it, `make dist` needs it).
 - **Upstream syncs** are merges (`macos/sync-upstream.sh`), never
   rebases. Resolve conflicts as described in `macos/UPSTREAM.md`.
 - **Sanitizers:** `make sanitize` stays clean. `macos/ubsan.supp` is for
-  third-party and upstream code; fix what it finds in `macos/`.
+  third-party and upstream code; fix what it finds in `macos/`. The
+  smoke tests run without AddressSanitizer's allocation stacks (why,
+  and how to get them for a finding: `ENV` in `macos/smoke-test.py`).
 - **Testing input:** never send global keystrokes (e.g. with
   `osascript`/System Events); they end up in whatever application the
   user is working in. Post events to foot's PID only

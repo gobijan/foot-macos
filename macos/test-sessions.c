@@ -30,6 +30,7 @@
 #include "headless.h"
 #include "reaper.h"
 #include "snapshot.h"
+#include "status.h"
 #include "terminal.h"
 #include "user-notification.h"
 #include "util.h"
@@ -562,6 +563,24 @@ compare(const struct terminal *a, const struct terminal *b)
     if (!same_str(a->mouse_user_cursor, b->mouse_user_cursor))
         differs(&d, "mouse cursors differ");
 
+    /* What the programs say about themselves (status.h) */
+    const struct status_record *sa, *sb;
+    const size_t status_count = status_records(a, &sa);
+    if (status_count != status_records(b, &sb))
+        differs(&d, "the numbers of status records differ");
+    else {
+        for (size_t i = 0; i < status_count; i++) {
+            if (strcmp(sa[i].id, sb[i].id) != 0 || sa[i].state != sb[i].state ||
+                sa[i].kind != sb[i].kind || sa[i].progress != sb[i].progress ||
+                sa[i].progress_only != sb[i].progress_only ||
+                !same_str(sa[i].app, sb[i].app) || !same_str(sa[i].title, sb[i].title) ||
+                !same_str(sa[i].msg, sb[i].msg))
+            {
+                differs(&d, "status record %zu ('%s') differs", i, sa[i].id);
+            }
+        }
+    }
+
     if (tll_length(a->tab_stops) != tll_length(b->tab_stops))
         differs(&d, "tab stops differ");
     else {
@@ -736,6 +755,68 @@ test(const char *name, const char *input)
 {
     check(name, input, strlen(input), 20, 6, true);
     check(name, input, strlen(input), 80, 24, true);
+}
+
+/*
+ * What a terminal's programs say about themselves (status.h): after
+ * 'input', it's 'state' ('text': its message, or NULL), with 'count'
+ * records
+ */
+static void
+test_status(const char *name, const char *input, size_t count,
+            enum status_state state, int progress, const char *text)
+{
+    tests++;
+
+    struct terminal *term = new_term(20, 6);
+    feed(term, input, strlen(input));
+
+    const struct status_record *records;
+    struct status_record status = {.progress = -1};
+    const size_t found = status_records(term, &records);
+    const bool any = status_get(term, &status);
+
+    if (found != count || (any ? status.state : STATUS_NONE) != state ||
+        status.progress != progress || !same_str(status.msg, text))
+    {
+        failures++;
+        fprintf(stderr, "FAIL: status: %s: %zu records, %s, progress %d, '%s'\n", name, found,
+                status_state_name(any ? status.state : STATUS_NONE), status.progress,
+                status.msg != NULL ? status.msg : "");
+    }
+
+    free_term(term);
+}
+
+/* Asked whether it knows the programs' reports (OSC 7501 ; ?), the terminal answers */
+static void
+test_status_query(const char *terminator)
+{
+    tests++;
+
+    struct terminal *term = new_term(20, 6);
+
+    char query[64], expected[128], reply[128] = "";
+    snprintf(query, sizeof(query), "\033]7501;?%s", terminator);
+    snprintf(expected, sizeof(expected),
+             "\033]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth%s",
+             terminator);
+    /* (Not feed(): that reads the replies away) */
+    headless_term_feed(term, query, strlen(query));
+
+    for (size_t i = 0; i < ALEN(replies); i++) {
+        if (replies[i].term == term) {
+            const ssize_t n = read(replies[i].fd, reply, sizeof(reply) - 1);
+            reply[n > 0 ? n : 0] = '\0';
+        }
+    }
+
+    if (strcmp(reply, expected) != 0) {
+        failures++;
+        fprintf(stderr, "FAIL: status: the answer to a query (%zu bytes)\n", strlen(reply));
+    }
+
+    free_term(term);
 }
 
 /* Two outputs that leave a terminal the same (no snapshot involved) */
@@ -1205,6 +1286,75 @@ main(int argc, char *argv[])
          "\033]4;1;rgb:12/34/56\033\\\033]10;rgb:ff/ff/00\033\\\033]11;rgb:00/00/10\033\\"
          "\033]12;rgb:ff/00/00\033\\");
     test("title and cwd", "\033]2;my title\033\\\033]7;file://localhost/Users/me/a%20dir\033\\");
+
+    /* What the programs say about themselves: in a window's snapshot too */
+#define ST "\033\\"
+#define REPORT(pairs) "\033]7501;" pairs ST
+    test("status",
+         REPORT("state=blocked:kind=permission:app=terraform:msg=QXBwbHkgMyBjaGFuZ2VzPw==")
+         REPORT("state=working:id=build/test:progress=40:title=VGVzdHM")
+         REPORT("state=done:id=build/lint"));
+    test("status, none left", REPORT("state=working") REPORT("state=clear"));
+    test("progress", "\033]9;4;1;40" ST);
+    test("progress, failed", "\033]9;4;2;40" ST);
+    test("status, after a prompt",
+         REPORT("state=working") REPORT("state=done:id=a") "\033]133;A" ST "$ ");
+
+    test_status("blocked", REPORT("state=blocked:kind=question:msg=QXBwbHkgMyBjaGFuZ2VzPw=="),
+                1, STATUS_BLOCKED, -1, "Apply 3 changes?");
+    test_status("without padding, not ASCII", REPORT("state=working:msg=R3LDvMOfZSwg5LiW55WM"),
+                1, STATUS_WORKING, -1, "Grüße, 世界");
+    test_status("BEL ends it too", "\033]7501;state=working:progress=7\a",
+                1, STATUS_WORKING, 7, NULL);
+    test_status("whitespace, unknown keys, the last one of a key",
+                REPORT(" state = idle : later=1 :state=working:progress=5: progress = 60 "),
+                1, STATUS_WORKING, 60, NULL);
+    test_status("a pair that isn't one is left out",
+                REPORT("state=working:nonsense:Progress=5:msg=VGVzdHM="),
+                1, STATUS_WORKING, -1, "Tests");
+    test_status("replaced as a whole", REPORT("state=working:progress=5:msg=VGVzdHM=")
+                REPORT("state=working"), 1, STATUS_WORKING, -1, NULL);
+    test_status("who waits comes first",
+                REPORT("state=error:id=a") REPORT("state=blocked:id=b:progress=10")
+                REPORT("state=working:id=c") REPORT("state=done:id=d"),
+                4, STATUS_BLOCKED, 10, NULL);
+    test_status("what works, before what's done",
+                REPORT("state=done:id=a") REPORT("state=working:id=b:progress=1")
+                REPORT("state=idle"), 3, STATUS_WORKING, 1, NULL);
+    test_status("cleared with what's beneath it",
+                REPORT("state=working:id=a") REPORT("state=working:id=a/b")
+                REPORT("state=done:id=ab") REPORT("state=clear:id=a"),
+                1, STATUS_DONE, -1, NULL);
+    test_status("all cleared", REPORT("state=working:id=a") REPORT("state=done")
+                REPORT("state=clear"), 0, STATUS_NONE, -1, NULL);
+    test_status("no state", REPORT("progress=5"), 0, STATUS_NONE, -1, NULL);
+    test_status("a state there isn't", REPORT("state=busy"), 0, STATUS_NONE, -1, NULL);
+    test_status("an ID that isn't one", REPORT("state=working:id=a//b"), 0, STATUS_NONE, -1, NULL);
+    test_status("text of two lines", REPORT("state=working:msg=YQpi"), 0, STATUS_NONE, -1, NULL);
+    test_status("text that isn't base64", REPORT("state=working:msg=a.b"),
+                0, STATUS_NONE, -1, NULL);
+    test_status("progress is for what works", REPORT("state=done:progress=50"),
+                1, STATUS_DONE, -1, NULL);
+    test_status("progress beyond 100", REPORT("state=working:progress=101"),
+                1, STATUS_WORKING, -1, NULL);
+    test_status("a prompt ends what works", REPORT("state=working") REPORT("state=blocked:id=a")
+                REPORT("state=error:id=b") "\033]133;A" ST, 1, STATUS_ERROR, -1, NULL);
+    test_status("a full reset", REPORT("state=done") "\033c", 0, STATUS_NONE, -1, NULL);
+    test_status("a soft reset isn't one", REPORT("state=done") "\033[!p",
+                1, STATUS_DONE, -1, NULL);
+    test_status("OSC 9;4", "\033]9;4;1;30" ST, 1, STATUS_WORKING, 30, NULL);
+    test_status("OSC 9;4, how far isn't known", "\033]9;4;3" ST, 1, STATUS_WORKING, -1, NULL);
+    test_status("OSC 9;4, none", "\033]9;4;1;30" ST "\033]9;4;0" ST, 0, STATUS_NONE, -1, NULL);
+    test_status("OSC 9;4, not after a report",
+                REPORT("state=idle") "\033]9;4;1;30" ST, 1, STATUS_IDLE, -1, NULL);
+    test_status("OSC 9;4, not next to a report",
+                "\033]9;4;1;30" ST REPORT("state=done:id=a"), 1, STATUS_DONE, -1, NULL);
+    test_status_query(ST);
+    test_status_query("\a");
+    test_status("OSC 9: the other ones aren't progress", "\033]9;1;30" ST "\033]9;9;/tmp" ST,
+                0, STATUS_NONE, -1, NULL);
+#undef REPORT
+#undef ST
     test("title, not ASCII", "\033]2;Grüße, 世界 🙂\033\\");
     test("last column", "\033[1;20HX");
     test("last column, wrapped next", "01234567890123456789\r");

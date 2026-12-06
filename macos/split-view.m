@@ -1818,7 +1818,7 @@ drop_side(NSPoint p, struct split_rect r)
 - (void)performClose:(id)sender
 {
     if (self.count > 1 && _focused != NULL)
-        window_close(_focused);
+        window_close(_focused, true);
     else
         [self.window performClose:sender];
     app_run_hooks();

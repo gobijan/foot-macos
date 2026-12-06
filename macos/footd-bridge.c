@@ -29,6 +29,7 @@
 #include "log.h"
 #include "fdm.h"
 #include "footd-ports.h"
+#include "footd-upload.h"
 #include "session-mux.h"
 #include "session-protocol.h"
 #include "xmalloc.h"
@@ -43,6 +44,12 @@ struct pending {
 };
 
 /* A port here the other footd wants to reach (CONNECT), until it's connected */
+/* A file that's being written (UPLOAD) */
+struct uploading {
+    uint64_t request;
+    struct upload *upload;
+};
+
 struct connect {
     uint32_t channel;
     bool probe;
@@ -57,6 +64,10 @@ static struct {
     int announced;               /* The announced channel's socket (footd's end) */
     tll(struct pending) pending;
     tll(struct connect *) connects;
+
+    /* Files for this machine (UPLOAD), and the folder they're written to */
+    tll(struct uploading) uploads;
+    char *dropped;
 
     bool done;
 } bridge = {.announced = -1};
@@ -158,17 +169,35 @@ add_create(struct session_msg *out, struct session_reader *r)
         home = pw != NULL ? pw->pw_dir : "/";
     }
 
+    /* A directory here that's asked for (foot @ launch, from a program here) */
+    struct stat st;
+    const bool there = cwd != NULL && cwd[0] == '/' && stat(cwd, &st) == 0 &&
+                       S_ISDIR(st.st_mode);
+
+    /* $FOOT_REMOTE: the session's window is on another machine (control-client.c) */
+    size_t count = 0;
+    while (environ[count] != NULL)
+        count++;
+    const char **env = xcalloc(count + 2, sizeof(env[0]));
+    size_t n = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (strncmp(environ[i], "FOOT_REMOTE=", 12) != 0)
+            env[n++] = environ[i];
+    }
+    env[n++] = "FOOT_REMOTE=1";
+
     session_msg_u64(out, id);
     session_msg_u64(out, token);
     session_msg_size(out, &size);
-    session_msg_str(out, home);
+    session_msg_str(out, there ? cwd : home);
     session_msg_str(out, NULL);          /* This user's foot.ini */
     session_msg_str(out, term_here);
     session_msg_str(out, NULL);          /* This user's shell */
     session_msg_u8(out, login_shell);
     session_msg_u32(out, scrollback);
     session_msg_strv(out, (const char *const *)argv);
-    session_msg_strv(out, (const char *const *)environ);
+    session_msg_strv(out, env);
+    free(env);
 
     free(cwd);
     free(conf_path);
@@ -288,6 +317,76 @@ handle_ports(struct session_reader *r)
     return ok;
 }
 
+static bool
+send_uploaded(uint64_t request, bool done, const char *path, const char *error)
+{
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_UPLOADED);
+    session_msg_u64(&msg, request);
+    session_msg_u8(&msg, done);
+    session_msg_str(&msg, path);
+    session_msg_str(&msg, error);
+    const bool ok = session_mux_send(bridge.mux, &msg);
+    session_msg_free(&msg);
+    return ok;
+}
+
+/* A piece of a file for this machine (footd-upload.h): written, and answered */
+static bool
+handle_upload(struct session_reader *r)
+{
+    const uint64_t request = session_read_u64(r);
+    char *name = session_read_str(r);
+    size_t len;
+    const void *data = session_read_blob(r, &len);
+    const uint8_t last = session_read_u8(r);
+    if (!r->ok) {
+        free(name);
+        return false;
+    }
+
+    struct upload *upload = NULL;
+    tll_foreach(bridge.uploads, it) {
+        if (it->item.request == request) {
+            upload = it->item.upload;
+            tll_remove(bridge.uploads, it);
+            break;
+        }
+    }
+
+    bool ok = true;
+    const char *error = NULL;
+    const bool first = name != NULL && name[0] != '\0';
+
+    if (last == 2) {
+        upload_cancel(upload);
+    } else if (upload == NULL && !first) {
+        /* (More of one that has failed: that's been said) */
+    } else {
+        if (upload == NULL) {
+            if (tll_length(bridge.uploads) >= 32)
+                error = "too many uploads at once";
+            else
+                upload = upload_begin(bridge.dropped, name, &error);
+        }
+
+        if (upload == NULL || !upload_write(upload, data, len, &error)) {
+            upload_cancel(upload);
+            ok = send_uploaded(request, false, NULL, error);
+        } else if (last == 1) {
+            char *path = upload_finish(upload, &error);
+            ok = send_uploaded(request, path != NULL, path, path != NULL ? NULL : error);
+            free(path);
+        } else {
+            tll_push_back(bridge.uploads, ((struct uploading){request, upload}));
+            ok = send_uploaded(request, false, NULL, NULL);
+        }
+    }
+
+    free(name);
+    return ok;
+}
+
 /* From the other footd: on to ours */
 static bool
 mux_message(struct session_mux *mux, uint32_t type, struct session_reader *r, void *data)
@@ -296,6 +395,8 @@ mux_message(struct session_mux *mux, uint32_t type, struct session_reader *r, vo
         return handle_connect(r);
     if (type == SESSION_MSG_PORTS)
         return handle_ports(r);
+    if (type == SESSION_MSG_UPLOAD)
+        return handle_upload(r);
 
     struct session_msg msg = {0};
     session_msg_begin(&msg, type);
@@ -449,6 +550,20 @@ footd_bridge(const char *socket_path)
         free(path);
         return ret;
     }
+
+    /* Files for this machine: in a folder next to the socket (always absolute) */
+    char *slash = strrchr(path, '/');
+    if (slash != NULL)
+        *slash = '\0';
+    const char *dir = slash != NULL ? path : ".";
+    if (dir[0] == '/') {
+        bridge.dropped = xasprintf("%s/dropped", dir);
+    } else {
+        char *cwd = getcwd(NULL, 0);
+        bridge.dropped = cwd != NULL
+            ? xasprintf("%s/%s/dropped", cwd, dir) : xasprintf("%s/dropped", dir);
+        free(cwd);
+    }
     free(path);
 
     int flags = fcntl(fd, F_GETFL);
@@ -494,6 +609,14 @@ footd_bridge(const char *socket_path)
 out:
     ports_connect_cancel(NULL);
     tll_free_and_free(bridge.connects, free);
+
+    /* (Files that aren't all there aren't kept) */
+    tll_foreach(bridge.uploads, it) {
+        upload_cancel(it->item.upload);
+        tll_remove(bridge.uploads, it);
+    }
+    free(bridge.dropped);
+    bridge.dropped = NULL;
     session_mux_destroy(bridge.mux);
     tll_foreach(bridge.pending, it) {
         close(it->item.fd);

@@ -99,7 +99,9 @@ silicon and Intel) for macOS 14 and later, signed and notarized.
 foot updates itself (foot > Check for Updates…, with
 [Sparkle](https://sparkle-project.org)); on the second launch, it asks
 whether to check automatically, once a day. Homebrew's cask also puts
-`foot` and `footclient` in your `$PATH`. If `brew upgrade` replaced
+`foot` and `footclient` in your `$PATH`; in foot's own terminals,
+`foot` is found without it (its folder is the last one of their
+`$PATH`). If `brew upgrade` replaced
 foot.app while foot was running, Check for Updates… offers to restart
 foot instead.
 
@@ -151,6 +153,28 @@ frameworks.
   a color theme or a window's title, and press Return. It has what the
   menus have, with their shortcuts; the arrow keys select, Escape closes
   it.
+* foot > Change a Shortcut… gives a command another key: choose the
+  command in the palette, then press the new keys (with `Cmd`).
+  Backspace leaves it without a key, Escape leaves it as it is. Keys
+  that are another command's are taken once they're pressed again; that
+  one is without a key then. It's for everything the palette has, so
+  also for a color theme, a setting, or a window on another machine.
+  The keys are written to `foot.ini`, by the commands' names as the
+  palette (and `foot @ commands`) has them:
+
+  ```ini
+  [macos-shortcuts]
+  New Tab=Cmd+Shift+t
+  Split Right=none
+  Theme: Dark: nord=Cmd+Shift+1
+  ```
+
+  The modifiers are `Cmd`, `Control`, `Option` and `Shift`, the key is
+  an XKB key name (as for `macos-quake-hotkey`, see
+  [Quake terminal](#quake-terminal)), and `Cmd` is always one of them;
+  `none` is for no key. A command without a line has foot's own key.
+  The quake terminal's key is its hotkey: Change a Shortcut… sets
+  `macos-quake-hotkey`.
 * `Cmd+K` clears the scrollback and everything above the prompt, which
   moves to the top, also while a command is running. What's been typed
   stays. With shell integration (OSC 133), a prompt of several rows
@@ -182,7 +206,8 @@ frameworks.
   dragged, or moved with `Cmd+Ctrl+arrow`; `Cmd+Ctrl+=` makes all the
   same size. `Cmd+Shift+Return` zooms the focused one to the whole
   window, and back. `Cmd+W` closes it, `Cmd+Shift+W` the whole window,
-  with all tabs and splits. Each split is a terminal of its own (e.g.
+  with all tabs and splits (`Cmd+Z` opens it again, see
+  [Sessions](#sessions)). Each split is a terminal of its own (e.g.
   its font size). To move one, drag it by the dots at its top (they
   show when the mouse is near them) onto another one: it goes to the
   side of that one that's highlighted. Or with the keyboard:
@@ -371,7 +396,13 @@ What runs in foot keeps running when foot quits (`Cmd+Q`), crashes, or
 is updated. When foot starts again, its windows are back, with their
 tabs and splits, where they were, and with what's in them, scrollback
 included; the programs in them didn't notice. Closing a window (or a
-split) ends what runs in it, as before.
+split) ends what runs in it, as before, a few seconds later: until
+then, `Cmd+Z` opens it again.
+
+A restart of the Mac ends the programs, but not what you had: the
+windows are back, with their tabs and splits, and each shows what it
+showed, scrollback included. Below it, a new shell, in the directory
+the old one was in.
 
 * The programs run in footd, foot's sessions (in foot.app, next to
   foot). foot starts it when it's needed, and it exits once there are
@@ -386,6 +417,31 @@ split) ends what runs in it, as before.
   and color stacks.
 * The quake terminal is a session too: the next foot shows it as it
   was.
+* When the Mac restarts (or you log out), footd is told to quit, and
+  writes what each session shows to
+  `~/Library/Application Support/foot/sessions-1.sock.state`, for you
+  only. The footd that's started next offers them, and foot's windows
+  create each again: what it showed, a line `[Restored: what ran here
+  has ended]`, and a new shell. Modes, colors and the alternate screen
+  of the program that's gone aren't restored: the shell has a terminal
+  as new. A file is removed once its session is back (or ended, e.g.
+  with Quit and End Sessions), and after 30 days. Not kept: when footd
+  ends without being told to (the power is gone, a crash).
+* You're told when nobody looks, too. With foot quit, a program that
+  starts to wait for you, is done or failed (see [Status](#status)),
+  or that sends a notification of its own, still gets one through:
+  foot's, in Notification Center. A click on it opens foot, at that
+  session's window. (footd has foot's program show it; if you haven't
+  allowed foot's notifications yet, there's none. Not more than one a
+  second for a session.)
+* Closed the wrong one? Edit > Undo Close (`Cmd+Z`, as Ghostty's)
+  opens what you closed last again, where it was: a split on its side
+  and as large as it was, a tab between its neighbors, a window with
+  all its tabs and splits; on another machine too. What ran in it still
+  does: its session ends 5 seconds after its window was closed, and
+  not when that's undone. `Cmd+Z` again opens what was closed before
+  that. Not undone: what a script closed (`foot @ close`). Quitting
+  foot ends what was closed, at once.
 * foot started from a shell (e.g. `foot -e htop`) and footclient's
   terminals are as upstream's: they end with foot.
 * foot > Quit and End Sessions (`Option+Cmd+Q`) quits as without
@@ -407,7 +463,10 @@ Shell > New Window on (or New Tab on) opens a window whose session runs
 on another machine, over SSH: e.g. a server, or another Mac. It keeps
 running there when the connection is lost (the Mac sleeps, the network
 changes) and when foot quits. After foot restarts, the window is back,
-as the others.
+as the others. After the Mac itself restarts, too: what ran on this Mac
+has ended then (its windows are back with what they showed, and new
+shells), but what runs on the other machine is found again, still
+running, and its windows are back where they were.
 
 When the connection is lost, the window says so, and foot connects
 again: after a second, then a few more times during two minutes; after
@@ -447,12 +506,26 @@ is sent while the windows are idle.
   the ssh it has run: no other program is told a password.) A
   machine's key is trusted the first time (added to
   `~/.ssh/known_hosts`), not when it has changed.
+* Which sessions there are on other machines, and their windows'
+  layout, is in a file next to footd's socket
+  (`sessions-1.sock.kept`): the footd that's started after a restart
+  lists them, and foot's windows attach to them. One that has ended
+  meanwhile (the other machine restarted too) has no window.
 * footd must be there. If it isn't, the window offers to install it:
   Enter copies it to `~/.local/bin/footd` there (one file, no sudo).
   foot.app has it for Linux (x86_64 and aarch64, linked statically: any
   distribution) and macOS. An older one there is replaced without
   asking. Also used: foot.app in `/Applications` (on a Mac), and footd
   in `$PATH`.
+* Files go along. Drop a file on a window there (or paste one: copied
+  in the Finder, or a screenshot in the clipboard), and foot copies it
+  to that machine and pastes its path there, where the Mac's own path
+  would mean nothing: a screenshot for an agent on a server is a file
+  the agent can read. The copies are in a folder of foot's
+  (`~/.local/state/foot/dropped`; on a Mac, `dropped` in foot's
+  Application Support folder), for you only. A file keeps its name
+  (one of that name isn't replaced: the new one gets a number), and
+  what's been there for a month is removed. Files, not folders.
 * A machine's ports are this Mac's when you need them. `Cmd`+click on a
   server's URL in a window there (`http://localhost:3000`, also
   `127.0.0.1`, `[::1]` and `0.0.0.0:3000`; a database's too, e.g.
@@ -487,11 +560,60 @@ is sent while the windows are idle.
 * Not there yet: asking before closing a window when something runs in
   it, and dragging files into it (their paths are this Mac's).
 
+## Status
+
+A program can say how it's doing: that it works (and how far it is),
+that it waits for you, that it's done, or that it failed. foot shows
+that where you look while you're elsewhere:
+
+* The terminal's **tab** has a sign before its shortcut: a circle that
+  fills while a program works (`○ ◔ ◑ ◕`; `◌` if it doesn't say how
+  far), an orange `●` when one waits for you, `✓` when one is done, `✕`
+  when one failed. With splits, it's the most urgent of them. What the
+  program says about it is the sign's tooltip.
+* The **Dock** counts the terminals that wait for you, are done or
+  failed: all but the one you type in.
+* A **notification** says when a program starts to wait, is done or
+  has failed (not for the terminal you type in, as the programs' own).
+* `Cmd+Shift+U` (Window > Show Next Waiting Terminal) takes you to
+  them, one by one: first where a program waits, then where one
+  failed, then where one is done.
+* `foot @ ls` has it (`status`), `foot @ events` tells when it changes,
+  and `--match=status:blocked` picks the terminals that wait (see
+  [remote control](#remote-control)).
+
+What's done or failed is shown until you've seen it: until its
+terminal has the keyboard. What works or waits ends with the program,
+and at the shell's next prompt (with its integration).
+
+Programs say it with control sequences. foot knows the [program
+status protocol](https://www.superlogical.com/rex/docs/build/program-status.md)
+(OSC 7501: `idle`, `working`, `done`, `blocked` and `error`, with a
+line of text, progress, and tasks of their own), and ConEmu's progress
+(OSC 9;4), which many tools send. A script, or an agent, says it with
+`foot @ status`:
+
+```sh
+foot @ status working --progress=40 Running the tests
+foot @ status blocked --kind=question Which branch?   # or permission, auth
+foot @ status done The tests pass
+foot @ status error The build fails
+foot @ status clear                   # nothing any more
+```
+
+It's for the terminal it's called in (or `--id`, `--match`), on other
+machines too. In a [session](#sessions), the status is kept with it:
+it's there again in the next window, also after foot was quit.
+
+Nothing in a tab moves: no animation runs while a program works, and
+foot stays idle.
+
 ## Remote control
 
 `foot @ COMMAND` controls the running foot from a script, as `kitty @`
 does kitty: it lists the terminals, types into them, reads what they
-show, starts programs in new ones, and runs what the menus have. In a
+show, starts programs in new ones, waits for them, and runs what the
+menus have. In a
 terminal, a command is for that terminal: a program (a script, an
 agent) works where it runs, whatever you look at meanwhile.
 
@@ -499,6 +621,7 @@ agent) works where it runs, whatever you look at meanwhile.
 foot @ ls                             # the terminals, as JSON
 foot @ send-text 'make test\r'        # typed into this terminal (\r: Return)
 foot @ send-text --id=3 --stdin < f   # into that one, from stdin, as it is
+foot @ send-key --id=3 ctrl+c up enter    # keys, by their names
 foot @ get-text --scrollback          # what it shows; all of it
 foot @ get-text --command-output      # what the last command printed
 foot @ focus --id=3                   # to the front
@@ -506,6 +629,11 @@ foot @ set-title --id=3 build         # its title, whatever runs in it
 foot @ set-title --id=3               # the programs' title again
 foot @ launch --type=split nvim       # a program, in a split of this one
 foot @ launch --type=tab --cwd=/tmp   # the shell, in a tab
+foot @ launch --wait --type=split make test   # and its exit status
+foot @ wait --id=3                    # until what runs there has exited
+foot @ events                         # what happens, as it does: JSON lines
+foot @ status working Building        # how it's doing: see Status
+foot @ open http://localhost:3000     # a web page, in the browser
 foot @ send-text --match=program:^less$ q     # to all that run less
 foot @ get-text --match=title:build   # of the one with such a title
 foot @ close --match=title:^tests$    # closes it (--force: without asking)
@@ -547,9 +675,10 @@ foot @ focus --id=$editor
   hotkey tool's script: what it opens is focused, as the menus' would
   be).
 * `--match=FIELD:REGEX` is for the terminals whose `title`, `cwd`,
-  `program` or `host` has a match of the regular expression (`^` and
-  `$` for all of it), or `id:ID`: all of them for `send-text`,
-  `set-title` and `close`, the first one (in `ls`' order, which they
+  `program`, `host` or `status` (its state: `status:blocked`) has a
+  match of the regular expression (`^` and `$` for all of it), or
+  `id:ID`: all of them for `send-text`,
+  `send-key`, `set-title` and `close`, the first one (in `ls`' order, which they
   were opened in) for the other commands. `ls --match` lists them.
 * `close` closes the terminals that are meant, as Close in the menus:
   with `macos-confirm-close`, foot asks first if something runs there.
@@ -563,6 +692,33 @@ foot @ focus --id=$editor
   `--title=TITLE` is its title, as `set-title`'s; with `--hold`, it
   stays when the command exits. Next to a terminal on another machine,
   a tab or a split runs there (in that machine's home directory).
+* `launch --wait` runs the command and exits when it has, with its
+  exit status (128 and the signal's number, if a signal ended it, as a
+  shell has it): `foot @ launch --wait --type=split make test && …`.
+  It prints the `id` then. With `--hold` as well, the terminal is
+  still there, and `get-text` has all the command wrote. `wait` does
+  the same for a terminal that's open: until its program (the shell,
+  or `launch`'s command) has exited. `--timeout=SECONDS`: not for
+  longer; the exit status is 124 then, and the program runs on. A
+  terminal whose program has exited (`--hold`) is `exited` in `ls`,
+  with its `exit_status`. On other machines too. A terminal that's
+  closed while it's waited for: with what its program ends of (129, a
+  hangup); without [sessions](#sessions) that isn't known
+  (1, with a message).
+* `events` prints what happens in the terminals from then on, a line
+  of JSON for each event, until it's ended (Ctrl+C; or for
+  `--timeout=SECONDS`). Each has the terminal's `id` and the `event`:
+  `opened`, `title` (with the `title`), `cwd` (the shell's directory,
+  `cwd`), `command-started` and `command-finished` (a command of the
+  shell's, with its `exit_status`; these three need the shell's
+  integration), `status` (what a program says about itself, as in `ls`:
+  its `state`, and `message`, `progress`, `kind`, `app`, `task` and
+  `label` if it gave them; `none`: nothing any more; see
+  [status](#status)), `bell`, `notification` (a program's, with
+  `title` and `body`), `exited` (the terminal's program, with its `exit_status`)
+  and `closed`. With `--id`, or `--match`: in those terminals only.
+  `foot @ events | while read -r event; do …; done` is a script that
+  reacts to them; one that isn't read for long is ended.
 * `commands` and `run` are the [command palette](#macos-specifics)'s:
   the menus' items, by their titles (case doesn't matter), those of a
   submenu with its title first. So what the menus get, scripts have
@@ -574,7 +730,21 @@ foot @ focus --id=$editor
   its title, then, after a tab each, its shortcut and a `✓` if it has a
   check mark in the menus (a setting that's on, the theme in use).
 * `send-text` takes `\r` (Return), `\n`, `\t`, `\e` (Escape), `\\` and
-  `\xHH`; its arguments are joined with spaces.
+  `\xHH`; its arguments are joined with spaces. With `--paste`, the
+  text is pasted, as from the clipboard: a shell, an editor or an agent
+  gets it in one piece, with its lines (a Return isn't pressed for
+  each); `send-key enter` then sends it off.
+* `send-key` presses keys: modifiers (`ctrl`, `shift`, `alt`, `super`)
+  and a character (`ctrl+c`, `alt+x`), or `enter`, `tab`, `escape`,
+  `backspace`, `delete`, `insert`, `space`, `up`, `down`, `left`,
+  `right`, `home`, `end`, `page_up`, `page_down`, `f1` to `f24`. The
+  program gets what it would if the key was pressed there, in the
+  keyboard mode it has set (a full-screen program's arrow keys aren't a
+  shell's; the kitty keyboard protocol): that's what `send-text` can't
+  know. foot's own shortcuts aren't meant: those are `run`.
+* `open URL` opens a web page (`http`, `https`) in the browser, as a
+  click on it in the terminal does. That's for
+  [other machines](#on-other-machines): on your Mac, `open` does it.
 * `get-text --command-output` needs the shell's integration (see
   [macOS specifics](#macos-specifics)).
 * It's foot as the application that listens (started from the Finder,
@@ -582,6 +752,60 @@ foot @ focus --id=$editor
   `~/Library/Application Support/foot/`, for your own processes only.
   `macos-remote-control=no` in `[main]` turns it off (foot has to be
   started again).
+
+### On other machines
+
+In a window on [another machine](#sessions-on-other-machines), `foot @`
+is there too: a program on the server asks the foot on your Mac.
+
+```sh
+foot @ launch --wait --hold --type=split make test   # a split, on the server
+foot @ get-text --id=7                               # what it shows
+foot @ ls                                            # the server's terminals
+```
+
+Nothing is installed for it: footd, which is on the server anyway, is
+`foot` for what runs in foot's windows there, and passes the command on
+through the SSH connection that's open already.
+
+A program on the server that opens a web page (a login in the browser,
+a development server's page) opens it in your Mac's browser: `$BROWSER`
+is set for that (unless you've set it there), to `foot @ open`. An
+address of the server itself, as `http://localhost:3000`, is
+reached through foot, as with a
+click on it (see [sessions on other machines](#sessions-on-other-machines)).
+
+What a server can ask for is its own: the terminals that run on it,
+and nothing else. What it launches runs on the server, in the
+directory it's asked in, a window too. The terminals on your Mac and on
+other machines aren't listed, read, typed into or closed for it, and
+the menus (`commands`, `run`) aren't its to use. So a server gets
+nothing of your Mac that it doesn't have already: what's in its own
+terminals, and web pages in your browser (nothing else is opened:
+no files, no other applications). `macos-remote-control=no` turns this
+off as well.
+
+### Agents
+
+A coding agent that runs in foot can use all of this: run the tests in
+a split and wait for them, start a server in a tab and read its log,
+give another agent a terminal of its own. foot > Set Up foot for
+Agents… tells the ones that are installed how: Claude Code, Codex,
+opencode and Pi get a skill, a short file in their skills folder
+(`~/.claude/skills/foot`, `~/.agents/skills/foot`) that points them to
+`foot @ skill`, foot's guide for agents. The guide is the installed
+foot's own, so the file stays as it is when foot is updated. Nothing
+else of theirs is changed (no settings, no hooks); delete the folder
+to undo it. A skill named foot that isn't this one is left alone.
+
+What an agent opens doesn't take the keyboard from you (see above),
+and it's told to close what it opened, and to leave your other
+terminals alone.
+
+An agent on a server (in a window of foot's there) has `foot @` too.
+Its skill is a file of that machine's: `foot @ skill --install`, in a
+window there, writes it for the agents on the server, as the menu item
+does on your Mac.
 
 ## Quake terminal
 
@@ -599,10 +823,10 @@ Its global hotkey is Option+\` (`macos-quake-hotkey=Mod1+grave` in
 `[main]`): the key below Esc. It works while foot runs as an
 application (started from the Finder, the Dock or at login, not from a
 shell), and needs no permissions. To change it, give the modifiers
-(`Shift`, `Control`, `Mod1` for Option, `Mod4` for Command) and an XKB
-key name (e.g. `grave`, `space`, `F12`: the key that types it without
-modifiers, in the current keyboard layout), or `none`; foot has to be
-started again. If another application uses the same keys (e.g. OmniWM's
+(`Shift`, `Control`, `Mod1` or `Option`, `Mod4` or `Cmd` for Command)
+and an XKB key name (e.g. `grave`, `space`, `F12`: the key that types it
+without modifiers, in the current keyboard layout), or `none`; or
+choose it in foot > Change a Shortcut… and press the keys. If another application uses the same keys (e.g. OmniWM's
 own quake terminal), give one of them other keys.
 
 These options in `[main]` control it; they're read each time it's

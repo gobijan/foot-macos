@@ -38,6 +38,7 @@
 #include "render.h"
 #include "search.h"
 #include "selection.h"
+#include "status.h"
 #include "session.h"
 #include "shm.h"
 #include "sixel.h"
@@ -320,11 +321,56 @@ wayl_win_init(struct terminal *term, const char *token)
 void
 wayl_win_destroy(struct wl_window *win)
 {
+    status_free(win->status);
     free(win);
+}
+
+/* (What the programs say about themselves: for a window, once there's one) */
+
+static void (*notification_cb)(struct terminal *term, const char *title, const char *body);
+
+void
+headless_on_notification(
+    void (*cb)(struct terminal *term, const char *title, const char *body))
+{
+    notification_cb = cb;
+}
+
+void
+status_changed(struct terminal *term, bool quiet)
+{
+    const char *title;
+    char *body;
+    if (!status_to_tell(term, quiet, &title, &body))
+        return;
+
+    if (notification_cb != NULL)
+        notification_cb(term, title, body);
+    free(body);
 }
 
 void wayl_win_alpha_changed(struct wl_window *win) {}
 void wayl_input_sent(struct terminal *term, const void *data, size_t len) {}
+void wayl_pty_closed(struct terminal *term) {}
+void wayl_cwd_changed(struct terminal *term) {}
+void wayl_bell(struct terminal *term) {}
+
+static void (*exited_cb)(struct terminal *term, int status);
+
+void
+headless_on_exit(void (*cb)(struct terminal *term, int status))
+{
+    exited_cb = cb;
+}
+
+void
+wayl_program_exited(struct terminal *term, int status)
+{
+    status_exited(term);
+    if (exited_cb != NULL)
+        exited_cb(term, status);
+}
+
 bool wayl_win_set_urgent(struct wl_window *win) { return true; }
 bool wayl_win_ring_bell(const struct wl_window *win) { return true; }
 void wayl_win_set_fullscreen(struct wl_window *win, bool fullscreen) {}
@@ -496,18 +542,43 @@ void cmd_scrollback_down(struct terminal *term, int rows) {}
 void urls_reset(struct terminal *term) {}
 void search_selection_cancelled(struct terminal *term) {}
 
-/* Notifications are the window's */
+/* Notifications are the window's; without one, footd's to pass on (as notify.c has them) */
+
+/* (As notify.c's: here, it has no process, and no file for its icon) */
+void
+notify_free(struct terminal *term, struct notification *notif)
+{
+    free(notif->id);
+    free(notif->title);
+    free(notif->body);
+    free(notif->category);
+    free(notif->app_id);
+    free(notif->icon_cache_id);
+    free(notif->icon_symbolic_name);
+    free(notif->icon_data);
+    free(notif->sound_name);
+    free(notif->xdg_token);
+    free(notif->stdout_data);
+    tll_free_and_free(notif->actions, free);
+    memset(notif, 0, sizeof(*notif));
+}
 
 bool
 notify_notify(struct terminal *term, struct notification *notif)
 {
+    const char *title = notif->title != NULL ? notif->title : notif->body;
+    const char *body = notif->title != NULL && notif->body != NULL ? notif->body : "";
+    if (title != NULL && notification_cb != NULL)
+        notification_cb(term, title, body);
+
+    /* It's given to us (notify.c keeps it while it's shown) */
+    notify_free(term, notif);
     return true;
 }
 
 void notify_close(struct terminal *term, const char *id) {}
 void wayl_command_executed(struct terminal *term) {}
 void wayl_command_finished(struct terminal *term, const char *status) {}
-void notify_free(struct terminal *term, struct notification *notif) {}
 
 void
 notify_icon_add(struct terminal *term, const char *id,

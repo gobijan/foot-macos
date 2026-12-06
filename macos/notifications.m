@@ -9,8 +9,10 @@
 #define LOG_MODULE "notifications"
 #define LOG_ENABLE_DBG 0
 #include "log.h"
+#include "control.h"
 #include "config.h"
 #include "notify.h"
+#include "session.h"
 #include "terminal.h"
 #include "util.h"
 #include "xmalloc.h"
@@ -147,6 +149,31 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     const bool focus = [info[key_focus] boolValue];
     NSNumber *key = info[key_term];
 
+    /* footd's, for a session that had no window then (notify-detached.m): the one it has now */
+    NSString *session = info[@"session"];
+    if ([session isKindOfClass:[NSString class]]) {
+        const uint64_t session_id = strtoull(session.UTF8String, NULL, 16);
+        on_main_thread(^{
+            struct wayland *wayl = app_wayland();
+            if (!activated || wayl == NULL)
+                return;
+
+            tll_foreach(wayl->terms, it) {
+                struct terminal *term = it->item;
+                if (term->window != NULL && session_id != 0 &&
+                    session_link_id(term->session) == session_id)
+                {
+                    wayl_activate(term->wl, term->window, NULL);
+                    app_run_hooks();
+                    return;
+                }
+            }
+        });
+
+        handler();
+        return;
+    }
+
     on_main_thread(^{
         struct terminal *term = find_term(key);
         if (term == NULL)
@@ -245,6 +272,7 @@ wayl_command_executed(struct terminal *term)
 
     win->command_running = true;
     clock_gettime(CLOCK_MONOTONIC, &win->command_started);
+    control_command(term, NULL);
 }
 
 void
@@ -254,6 +282,7 @@ wayl_command_finished(struct terminal *term, const char *status)
     if (win == NULL || !win->command_running)
         return;
     win->command_running = false;
+    control_command(term, status);
 
     const float after = term->conf->macos.notify_on_command_finish;
     if (after < 0.)
@@ -296,10 +325,17 @@ wayl_command_finished(struct terminal *term, const char *status)
     notify_free(term, &notif);
 }
 
+/* The same notification again, for the command: Notification Center can't be used */
+static bool falling_back;
+
 bool
 wayl_notify(struct terminal *term, struct notification *notif, const char *title,
             const char *body)
 {
+    /* (foot @ events: whether it's shown or not; once) */
+    if (title != NULL && !falling_back)
+        control_notification(term, title, body);
+
     if (NSBundle.mainBundle.bundleIdentifier == nil || failed ||
         title == NULL || !command_is_default(term))
     {
@@ -428,7 +464,9 @@ wayl_notify(struct terminal *term, struct notification *notif, const char *title
                     .body = xstrdup(body_str.UTF8String),
                     .expire_time = -1,
                 };
+                falling_back = true;
                 notify_notify(t, &fallback);
+                falling_back = false;
                 notify_free(t, &fallback);
                 app_run_hooks();
             });

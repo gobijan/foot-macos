@@ -235,6 +235,13 @@ enum macos_hotkey_mod {
     MACOS_HOTKEY_COMMAND = 1 << 3,
 };
 
+/* [macos-shortcuts]: a menu item's key, by its title; sym 0 (XKB_KEY_NoSymbol): none */
+struct macos_shortcut {
+    char *name;
+    uint32_t sym;       /* xkb_keysym_t */
+    unsigned mods;      /* enum macos_hotkey_mod */
+};
+
 /* macos-titlebar-style (tabs by default) */
 enum macos_titlebar_style {
     MACOS_TITLEBAR_NATIVE,
@@ -282,6 +289,9 @@ struct config {
 
         /* The tab bar in the titlebar (enum macos_titlebar_style) */
         int titlebar_style;
+
+        /* The menus' keys that aren't foot's own (macos/shortcuts.m) */
+        tll(struct macos_shortcut) shortcuts;
 
         /* The quake terminal (footclient --quake, macos/quake.m) */
         struct macos_quake {

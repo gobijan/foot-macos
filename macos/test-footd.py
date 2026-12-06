@@ -15,6 +15,7 @@ import os
 import select
 import shutil
 import signal
+import stat
 import socket
 import socketserver
 import struct
@@ -27,14 +28,20 @@ import time
 VERSION = 1
 
 HELLO, CREATE, ATTACH, RESIZE, KILL, LIST, LAYOUT, UNINSTALL, WATCH, ASKPASS, ANSWER, \
-    FORWARD, UNFORWARD, PORTS = range(1, 15)
+    FORWARD, UNFORWARD, PORTS, SEEN, STATUS, UPLOAD = range(1, 18)
 WELCOME, STARTED, FAILED, DETACHED, SESSIONS, UNINSTALLED, REMOTES, ASK, ASKED, ANSWERED, \
-    FORWARDED, LISTENING = range(100, 112)
+    FORWARDED, LISTENING, ENDED, UPLOADED = range(100, 114)
 FEATURE_REMOTE = 1 << 0
 FEATURE_UNINSTALL = 1 << 1
 FEATURE_WATCH = 1 << 2
 FEATURE_PORTS = 1 << 3
+COMMAND, COMMANDED, CANCEL = range(150, 153)
+FEATURE_ENDED = 1 << 4
+FEATURE_COMMAND = 1 << 5
+FEATURE_UPLOAD = 1 << 6
 CLIENT_ASK = 1 << 0
+CLIENT_ENDED = 1 << 1
+CLIENT_COMMAND = 1 << 2
 
 # REMOTES: how the connection to another machine is
 IDLE, CONNECTING, CONNECTED, RETRYING, STUCK, ASKING, INSTALLING, REMOVING, LOGIN = range(9)
@@ -74,6 +81,7 @@ class Reader:
     def u64(self): return struct.unpack('<Q', self.take(8))[0]
     def blob(self): return self.take(self.u32())
     def str(self): return self.blob().decode()
+    def strv(self): return [self.str() for _ in range(self.u32())]
 
 
 class Client:
@@ -238,13 +246,37 @@ def attach(client, id, token, cols=80, rows=24):
     return win
 
 
+def expect_command(client, session):
+    """foot @ from a session's program, passed on: its number, arguments and data"""
+    r = client.expect(COMMAND)
+    request, asked_in = r.u64(), r.u64()
+    argv, data = r.strv(), r.blob()
+    if asked_in != session:
+        raise Failure(f'COMMAND: in session {asked_in}, expected {session}')
+    return request, argv, data
+
+
+def commanded(client, request, status, output=b'', error='', last=True):
+    client.send(COMMANDED, u64(request) + u8(last) + i32(status) +
+                u32(len(output)) + output + string(error))
+
+
+def expect_ended(client, id, token, exit_code):
+    r = client.expect(ENDED)
+    ended = (r.u64(), r.u64(), r.i32())
+    if ended != (id, token, exit_code):
+        raise Failure(f'ENDED: {ended}, expected {(id, token, exit_code)}')
+
+
 def list_sessions(client):
     client.send(LIST)
     r = client.expect(SESSIONS)
     sessions = []
     for _ in range(r.u32()):
-        sessions.append({'id': r.u64(), 'attached': bool(r.u8()), 'pid': r.i32(),
-                         'title': r.str(), 'cwd': r.str()})
+        # (attached: 2 is one that's kept, of the footd before: not running)
+        id, attached = r.u64(), r.u8()
+        sessions.append({'id': id, 'attached': attached == 1, 'kept': attached == 2,
+                         'pid': r.i32(), 'title': r.str(), 'cwd': r.str()})
     return sessions, r.blob()
 
 
@@ -277,6 +309,70 @@ def wait_exit(proc):
 def children(pid):
     out = subprocess.run(['pgrep', '-P', str(pid)], capture_output=True, text=True).stdout
     return [int(p) for p in out.split()]
+
+
+def test_notifications(c, tmp, told):
+    """A session without a window: footd has the user told what its programs report, and their notifications (on a Mac)"""
+    def lines():
+        if not os.path.exists(told):
+            return []
+        with open(told) as f:
+            return f.read().splitlines()
+
+    def wait_lines(what, expected):
+        deadline = time.time() + TIMEOUT
+        while lines() != expected:
+            if time.time() > deadline:
+                raise Failure(f'{what}: told {lines()}, not {expected}')
+            time.sleep(.05)
+
+    before = lines()
+    go = os.path.join(tmp, 'notify-go')
+
+    def step(number):
+        return f'while [ ! -e {go}.{number} ]; do sleep .05; done; '
+
+    script = ('printf "\\033]2;agent\\007"; echo up; ' + step(1) +
+              'printf "\\033]7501;state=blocked:kind=permission:msg=UnVuIGl0Pw==\\033\\\\"; '
+              'printf "\\033]9;With a window\\007"; echo one; ' + step(2) +
+              'printf "\\033]9;Build ready\\007"; echo two; ' + step(3) +
+              'printf "\\033]7501;state=done\\033\\\\"; '
+              'printf "\\033]777;notify;At once;too\\007"; echo three; ' + step(4) +
+              'printf "\\033]777;notify;A title;A body\\007"; echo four; sleep 100')
+    win, _ = create(c, 40, 41, ['/bin/sh', '-c', script])
+    win.read_until(b'up')
+    session = f'{40:016x}'
+
+    # With a window, it's the window's to tell
+    open(f'{go}.1', 'w').close()
+    win.read_until(b'one')
+    time.sleep(.3)
+    if lines() != before:
+        raise Failure(f'with a window: told {lines()[len(before):]}')
+
+    # Without: a notification of the program's; what it says about itself (the
+    # terminal's title says which); not more than one a second
+    mac = sys.platform == 'darwin'
+    win.close()
+    time.sleep(.2)
+    open(f'{go}.2', 'w').close()
+    expected = before + ([f'@|--notify|{session}|Build ready||'] if mac else [])
+    wait_lines('a notification without a window', expected)
+    time.sleep(1.1)
+    open(f'{go}.3', 'w').close()
+    expected += [f'@|--notify|{session}|Done|agent|'] if mac else []
+    wait_lines('done, without a window', expected)
+    time.sleep(1.1)
+    if lines() != expected:
+        raise Failure(f'two at once: told {lines()[len(before):]}')
+    open(f'{go}.4', 'w').close()
+    expected += [f'@|--notify|{session}|A title|A body|'] if mac else []
+    wait_lines('a notification with a title and a body', expected)
+
+    win = attach(c, 40, 42)
+    win.read_until(b'four')
+    c.send(KILL, u64(40) + u64(42))
+    win.read_eof()
 
 
 def test_shell_integration(footd, tmp):
@@ -467,6 +563,7 @@ def test_remote(footd, tmp):
                 '        exec "$d/footd" --bridge --socket="$d/s.sock" --log-to-stderr ;;\n'
                 '    esac ;;\n'
                 'floodhost) exec "$TEST_PYTHON" "$TEST_LOGIN/flood.py" ;;\n'
+                'liehost) exec "$TEST_PYTHON" "$TEST_LOGIN/lie.py" ;;\n'
                 # (Not there, which it says in two parts; installing it, the
                 # connection is lost before its end)
                 'shorthost)\n'
@@ -530,6 +627,43 @@ except OSError:
 ended('taken')
 ''')
 
+    # liehost's "footd": asks (foot @ ls) for a session that isn't its
+    # own (150), and for its own; then, what it was answered
+    with open(os.path.join(login, 'lie.py'), 'w') as f:
+        f.write(f'''import os, struct, sys
+inp, out = sys.stdin.buffer, sys.stdout.buffer
+def message(type, payload):
+    out.write(struct.pack('<II', type, len(payload)) + payload)
+    out.flush()
+def command(request, session):
+    message({COMMAND}, struct.pack('<QQ', request, session) +
+            struct.pack('<II', 1, 2) + b'ls' + struct.pack('<I', 0))
+answers = []
+while len(answers) < 2:
+    head = inp.read(8)
+    if len(head) < 8:
+        os._exit(0)
+    type, n = struct.unpack('<II', head)
+    payload = inp.read(n)
+    if type == {HELLO}:
+        message({WELCOME}, struct.pack('<IiI', {VERSION}, os.getpid(), 0))
+    elif type == {CREATE}:
+        message({STARTED}, payload[:16] + struct.pack('<i', 1))
+        command(1, 150)
+        command(2, struct.unpack('<Q', payload[:8])[0])
+    elif type == {COMMANDED}:
+        request, last, status, n = struct.unpack('<QBiI', payload[:17])
+        output = payload[17:17 + n]
+        error = payload[17 + n + 4:].decode()
+        answers.append(f'{{request}} {{last}} {{status}} {{output!r}} {{error}}\\n')
+path = os.path.join(os.environ['TEST_LOGIN'], 'lie')
+with open(path + '.new', 'w') as f:
+    f.write(''.join(answers))
+os.rename(path + '.new', path)
+while inp.read(65536):
+    pass
+''')
+
     # A check (of a connection nothing came over for twice that long) times out after this
     check_timeout = .3
 
@@ -591,6 +725,84 @@ ended('taken')
         sessions, _ = list_sessions(c)
         if sessions:
             raise Failure(f'remote: an ended session is left: {sessions}')
+
+        # With what a session's program has exited there (ENDED), for a
+        # client that asks for it
+        told = Client(path)
+        told.hello(CLIENT_ENDED)
+        win, _ = create(told, 130, 30, ['/bin/sh', '-c', 'echo out; exit 7'], host='testhost')
+        expect_ended(told, 130, 30, 7)
+        win.read_eof()
+        if b'out' not in win.output:
+            raise Failure(f'remote: an ended session\'s output: {win.output!r}')
+        told.close()
+
+        # foot @ from a program there: its footd passes it on to this one
+        # (as the session's window's), which passes it on to the client
+        # the window is of; and what's launched there is where it was
+        # asked (CREATE's directory there)
+        app = Client(path)
+        app.hello(CLIENT_COMMAND)
+        there = os.path.join(tmp, 'there')
+        os.mkdir(there)
+        script = (f'cd {there} && foot @ launch --type=split make test; echo "status $?"; '
+                  '"$BROWSER" http://example.com/a; echo "opened $?"; '
+                  'echo "browser=${BROWSER##*/} remote=$FOOT_REMOTE"; read x')
+        win, _ = create(app, 140, 40, ['/bin/sh', '-c', script], host='testhost')
+        request, argv, data = expect_command(app, 140)
+        if argv != ['launch', f'--client-cwd={os.path.realpath(there)}', '--type=split',
+                    'make', 'test'] or data != b'':
+            raise Failure(f'remote: COMMAND: {argv}, {data!r}')
+        commanded(app, request, 5, b'12\n')
+        # (Its browser is the one where the window is: foot @ open)
+        request, argv, _ = expect_command(app, 140)
+        if argv != ['open', 'http://example.com/a']:
+            raise Failure(f'remote: $BROWSER: {argv}')
+        commanded(app, request, 0)
+        out = win.read_until(b'remote=1')
+        if b'12' not in out or b'status 5' not in out or b'opened 0' not in out or \
+                b'browser=foot-open' not in out:
+            raise Failure(f'remote: COMMANDED: {out!r}')
+        payload = (u64(141) + u64(41) + size(80, 24) + string('/') + string(CONFIG) +
+                   string('xterm-256color') + string('/bin/sh') + u8(0) + u32(1000) +
+                   strv(['/bin/sh', '-c', 'pwd; echo in; read x']) + strv([]) +
+                   string('testhost') + string(there))
+        launched = Window()
+        app.send(CREATE, payload, launched.give())
+        app.expect(STARTED)
+        launched.sent()
+        out = launched.read_until(b'in')
+        if there.encode() + b'\r\n' not in out:
+            raise Failure(f'remote: a session in a directory there: {out!r}')
+        launched.write(b'\n')
+        launched.read_eof()
+        win.write(b'\n')
+        win.read_eof()
+
+        # A machine asks for its own sessions only: what its footd asks
+        # for a session that's here, or another machine's, isn't passed on
+        local, _ = create(app, 150, 50, ['/bin/sh', '-c', 'echo up; read x'])
+        local.read_until(b'up')
+        lying, _ = create(app, 151, 51, ['/bin/sh', '-c', 'true'], host='liehost')
+        request, argv, _ = expect_command(app, 151)
+        if argv != ['ls']:
+            raise Failure(f'remote: COMMAND of a machine that lies: {argv}')
+        commanded(app, request, 0, b'theirs\n')
+        lie = os.path.join(login, 'lie')
+        deadline = time.time() + TIMEOUT
+        while not os.path.exists(lie):
+            if time.time() > deadline or proc.poll() is not None:
+                raise Failure('remote: a machine that lies: not answered')
+            time.sleep(.05)
+        with open(lie) as f:
+            answers = f.read()
+        if answers != "1 1 1 b'' not in a terminal of foot's\n2 1 0 b'theirs\\n' \n":
+            raise Failure(f'remote: a machine that lies: {answers!r}')
+        lying.close()
+        app.send(KILL, u64(151) + u64(51))
+        local.write(b'\n')
+        local.read_eof()
+        app.close()
 
         # The connection is lost: the window stays, is told, and it's connected again
         script = 'echo up; read x; echo "got $x"; read y; echo "got $y"'
@@ -1040,6 +1252,417 @@ def watch_ports_until(watcher, expected):
         raise Failure(f'ports: not {expected}: {seen} ({e})')
 
 
+def test_kept(footd, tmp):
+    """Sessions on another machine are found again by the next footd (the Mac restarted)"""
+    path = os.path.join(tmp, 'kl.sock')
+    remote_path = os.path.join(tmp, 'kr.sock')
+    kept = path + '.kept'
+    ssh = os.path.join(tmp, 'ssh-kept')
+    with open(ssh, 'w') as f:
+        f.write('#!/bin/sh\n'
+                'while [ "$1" != -- ]; do shift; done\n'
+                'exec "$TEST_FOOTD" --bridge --socket="$TEST_REMOTE" --log-to-stderr\n')
+    os.chmod(ssh, 0o755)
+
+    env = dict(os.environ, FOOTD_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
+               TEST_REMOTE=remote_path, HOME=tmp, FOOTD_LINGER='300', FOOTD_MIN_GAP='500')
+
+    def start():
+        """footd, and a client of it (the socket of one before may still be there)"""
+        proc = subprocess.Popen(
+            [footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'], env=env)
+        deadline = time.time() + TIMEOUT
+        while True:
+            try:
+                client = Client(path)
+                client.hello()
+                return proc, client
+            except (OSError, Failure):
+                if time.time() > deadline or proc.poll() is not None:
+                    proc.kill()
+                    proc.wait()
+                    raise Failure('kept: footd did not start')
+                time.sleep(.05)
+
+    def kept_now():
+        """What the file has: the sessions' machines by their IDs, and the layout"""
+        try:
+            with open(kept, 'rb') as f:
+                r = Reader(f.read())
+        except FileNotFoundError:
+            return None
+        if r.u32() != 1:
+            return 'not footd\'s'
+        return {r.u64(): r.str() for _ in range(r.u32())}, r.blob()
+
+    def wait_kept(expected):
+        deadline = time.time() + TIMEOUT
+        while kept_now() != expected:
+            if time.time() > deadline:
+                raise Failure(f'kept: the file has {kept_now()}, not {expected}')
+            time.sleep(.05)
+
+    # One that can't be read is none
+    with open(kept, 'wb') as f:
+        f.write(b'\x07 not what footd wrote')
+    proc, c = start()
+    try:
+        if list_sessions(c)[0]:
+            raise Failure('kept: sessions from a file that is not footd\'s')
+
+        # Those on another machine are kept (once they're there), not one here
+        script = 'echo kept; read x; echo "got $x"'
+        win, _ = create(c, 160, 60, ['/bin/sh', '-c', script], host='testhost')
+        win.read_until(b'kept')
+        gone, _ = create(c, 161, 61, ['/bin/sh', '-c', 'echo soon; read x'], host='testhost')
+        gone.read_until(b'soon')
+        here, _ = create(c, 162, 62, ['/bin/sh', '-c', 'echo here; read x'])
+        here.read_until(b'here')
+        c.send(LAYOUT, string('a layout'))
+        wait_kept(({160: 'testhost', 161: 'testhost'}, b'a layout'))
+        if os.stat(kept).st_mode & 0o777 != 0o600:
+            raise Failure('kept: the file is for others to read')
+
+        # footd is gone, as when the Mac is switched off: nothing is tidied up
+        proc.kill()
+        proc.wait()
+        for w in (win, gone, here):
+            w.close()
+        c.close()
+
+        # Meanwhile, one of them ends there
+        there = Client(remote_path)
+        there.hello()
+        deadline = time.time() + TIMEOUT
+        while True:
+            sessions, _ = list_sessions(there)
+            if len(sessions) == 2 and not any(s['attached'] for s in sessions):
+                break
+            if time.time() > deadline:
+                raise Failure(f'kept: the sessions there, without footd here: {sessions}')
+            time.sleep(.05)
+        there.send(KILL, u64(161) + u64(0))
+        while len(list_sessions(there)[0]) != 1:
+            if time.time() > deadline:
+                raise Failure('kept: the session there did not end')
+            time.sleep(.05)
+        there.close()
+
+        # The next footd lists them, with the layout; a window attaches to
+        # the one that still runs, and the other one is forgotten
+        proc, c = start()
+        sessions, layout = list_sessions(c)
+        if {s['id']: s['attached'] for s in sessions} != {160: False, 161: False} or \
+                layout != b'a layout':
+            raise Failure(f'kept: the next footd lists {sessions}, {layout!r}')
+        win = attach(c, 160, 70)
+        win.read_until(b'kept')
+        try:
+            attach(c, 161, 71)
+            attached = True
+        except Failure as e:
+            attached = False
+            if 'no such session' not in str(e):
+                raise
+        if attached:
+            raise Failure('kept: attached to a session that has ended')
+        wait_kept(({160: 'testhost'}, b'a layout'))
+
+        # It ends: nothing is kept; the footds exit
+        win.write(b'x\n')
+        win.read_until(b'got x')
+        win.read_eof()
+        wait_kept(None)
+        c.close()
+        if wait_exit(proc) != 0:
+            raise Failure('kept: footd failed')
+        deadline = time.time() + TIMEOUT
+        while os.path.exists(remote_path):
+            if time.time() > deadline:
+                raise Failure('kept: the other footd did not exit')
+            time.sleep(.05)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(remote_path):
+            subprocess.run(['pkill', '-f', '--', f'--socket={remote_path}'])
+
+
+def test_restart(footd, tmp):
+    """Told to quit (the Mac restarts), footd keeps what its sessions showed: the next one lists them, and they're created again with it"""
+    global ENV
+    path = os.path.join(tmp, 'rs.sock')
+    folder = path + '.state'
+    env = dict(os.environ, HOME=tmp)
+
+    def start():
+        proc = subprocess.Popen(
+            [footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'], env=env)
+        deadline = time.time() + TIMEOUT
+        while True:
+            try:
+                client = Client(path)
+                client.hello()
+                return proc, client
+            except (OSError, Failure):
+                if time.time() > deadline or proc.poll() is not None:
+                    proc.kill()
+                    proc.wait()
+                    raise Failure('restart: footd did not start')
+                time.sleep(.05)
+
+    def quit(proc, client):
+        """As when the user logs out"""
+        proc.send_signal(signal.SIGTERM)
+        if proc.wait(timeout=TIMEOUT) != 0:
+            raise Failure(f'restart: footd, told to quit: exit code {proc.returncode}')
+        client.close()
+
+    def files():
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else None
+
+    def listed(client):
+        sessions, layout = list_sessions(client)
+        return sorted((s['id'], s['kept'], s['attached'], s['cwd']) for s in sessions), layout
+
+    work = os.path.realpath(os.path.join(tmp, 'restart work'))
+    os.mkdir(work)
+
+    proc, c = start()
+    try:
+        # A session with a window, one without, and one whose window is on
+        # another machine; one that has ended
+        win, pid = create(c, 1, 11, ['/bin/sh', '-c',
+                                     'printf "\\033]2;first\\007"; seq 1 300; echo marker-one; '
+                                     'printf "\\033[?1049h\\033[?2004h\\033[31min-the-editor"; '
+                                     'printf "\\033]7501;state=working\\033\\\\"; '
+                                     'printf "\\033]7501;state=done:id=a:msg=VGVzdHM=\\033\\\\"; '
+                                     'echo up; sleep 100'], cols=100, rows=30, cwd=work)
+        win.read_until(b'up')
+        other, _ = create(c, 2, 21, ['/bin/sh', '-c', 'echo marker-two; echo up; sleep 100'])
+        other.read_until(b'up')
+        other.close()
+        saved = ENV
+        ENV = dict(ENV, FOOT_REMOTE='1')
+        try:
+            there, _ = create(c, 3, 31, ['/bin/sh', '-c', 'echo up; sleep 100'])
+        finally:
+            ENV = saved
+        there.read_until(b'up')
+        ended, _ = create(c, 4, 41, ['/bin/sh', '-c', 'echo up; read x'])
+        ended.read_until(b'up')
+        c.send(LAYOUT, string('a layout'))
+        if files() is not None:
+            raise Failure(f'restart: kept while footd runs: {files()}')
+
+        ended.write(b'\n')
+        ended.read_eof()
+        quit(proc, c)
+        names = [f'{1:016x}', f'{2:016x}']
+        if files() != names:
+            raise Failure(f'restart: kept: {files()}, not {names}')
+        if stat.S_IMODE(os.stat(folder).st_mode) != 0o700 or any(
+                stat.S_IMODE(os.stat(os.path.join(folder, name)).st_mode) != 0o600 for name in names):
+            raise Failure('restart: what\'s kept can be read by others')
+        deadline = time.time() + TIMEOUT
+        while True:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            if time.time() > deadline:
+                raise Failure('restart: the program of a session of the footd that quit still runs')
+            time.sleep(.05)
+
+        # An old one, and what isn't one: not listed, and removed
+        with open(os.path.join(folder, names[1]), 'rb') as f:
+            content = f.read()
+        old = os.path.join(folder, f'{5:016x}')
+        with open(old, 'wb') as f:
+            f.write(content.replace(struct.pack('<Q', 2), struct.pack('<Q', 5), 1))
+        long_ago = time.time() - 31 * 24 * 60 * 60
+        os.utime(old, (long_ago, long_ago))
+        with open(os.path.join(folder, 'something'), 'w') as f:
+            f.write('else')
+
+        # The next footd: listed as kept, with their shells' directories and the layout
+        proc, c = start()
+        expected = [(1, True, False, work), (2, True, False, '/')]
+        if listed(c) != (expected, string('a layout')[4:]):
+            raise Failure(f'restart: listed: {listed(c)}')
+        if files() != names:
+            raise Failure(f'restart: kept, after the next footd read it: {files()}')
+
+        # Created again: in the window's size, what it showed (the scrollback
+        # too), a line that says so, and a new shell. What its program had set
+        # is as new (the alternate screen, modes, colors); what it said it did
+        # is over, what it had done isn't
+        win, new_pid = create(c, 1, 12, ['/bin/sh', '-c', 'pwd; echo new-shell; sleep 100'],
+                              cols=90, rows=20, cwd=work)
+        win.read_until(b'new-shell')
+        out = win.output
+        order = [out.find(b'marker-one'), out.find(b'[Restored: what ran here has ended]'),
+                 out.find(work.encode()), out.find(b'new-shell')]
+        if -1 in order or order != sorted(order) or b'\r\n299' not in out.replace(b'\x1b[m', b''):
+            raise Failure(f'restart: created again: {order}: {out[-600:]!r}')
+        if b'in-the-editor' in out or b'\x1b[?1049h' in out or b'\x1b[?2004h' in out:
+            raise Failure(f'restart: created again, with what its program had set: {out[-600:]!r}')
+        if b'state=done:id=a' not in out or b'state=working' in out:
+            raise Failure(f'restart: created again, the status: {out[-600:]!r}')
+        if new_pid == pid or listed(c)[0] != [(1, False, True, work), expected[1]]:
+            raise Failure(f'restart: after creating one again: {listed(c)}')
+        if files() != names[1:]:
+            raise Failure(f'restart: kept, after one was created again: {files()}')
+
+        # Not wanted any more
+        c.send(KILL, u64(2) + u64(0))
+        if listed(c)[0] != [(1, False, True, work)] or files() is not None:
+            raise Failure(f'restart: after ending one that was kept: {listed(c)}, {files()}')
+
+        # Once more: what's restored is kept as any; and all that's kept ends
+        # with Quit and End Sessions
+        quit(proc, c)
+        if files() != names[:1]:
+            raise Failure(f'restart: kept, the second time: {files()}')
+        proc, c = start()
+        win = None
+        if listed(c)[0] != [expected[0]]:
+            raise Failure(f'restart: listed, the second time: {listed(c)}')
+        c.send(KILL, u64(0) + u64(0))
+        if listed(c)[0] != [] or files() is not None:
+            raise Failure(f'restart: after ending all: {listed(c)}, {files()}')
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_upload(footd, tmp):
+    """A file for another machine: written there in pieces, under its name"""
+    path = os.path.join(tmp, 'ul.sock')
+    there = os.path.join(tmp, 'upload-there')
+    os.mkdir(there)
+    remote_path = os.path.join(there, 'ur.sock')
+    dropped = os.path.join(there, 'dropped')
+    ssh = os.path.join(tmp, 'ssh-upload')
+    with open(ssh, 'w') as f:
+        f.write('#!/bin/sh\n'
+                'while [ "$1" != -- ]; do shift; done\n'
+                '[ "$2" = testhost ] || { echo "no such host: $2" >&2; exit 255; }\n'
+                'exec "$TEST_FOOTD" --bridge --socket="$TEST_REMOTE" --log-to-stderr\n')
+    os.chmod(ssh, 0o755)
+
+    env = dict(os.environ, FOOTD_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
+               TEST_REMOTE=remote_path, HOME=tmp, FOOTD_LINGER='300', FOOTD_MIN_GAP='500')
+    proc = subprocess.Popen(
+        [footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'], env=env)
+
+    def upload(c, request, name, data, last, host='testhost'):
+        c.send(UPLOAD, u64(request) + string(host) + string(name) + u32(len(data)) + data +
+               u8(last))
+
+    def uploaded(c, request):
+        r = c.expect(UPLOADED)
+        if r.u64() != request:
+            raise Failure('upload: an answer to another request')
+        return r.u8(), r.str(), r.str()
+
+    def files():
+        return sorted(os.listdir(dropped)) if os.path.isdir(dropped) else []
+
+    try:
+        deadline = time.time() + TIMEOUT
+        while not os.path.exists(path):
+            if time.time() > deadline or proc.poll() is not None:
+                raise Failure('upload: footd did not start')
+            time.sleep(.02)
+        c = Client(path)
+        c.hello()
+        if not c.features & FEATURE_UPLOAD:
+            raise Failure('upload: not a feature')
+
+        # A machine that isn't connected
+        upload(c, 1, 'a.txt', b'x', 1)
+        if uploaded(c, 1) != (0, '', "the machine isn't connected"):
+            raise Failure('upload: to a machine that is not connected')
+
+        win, _ = create(c, 170, 1700, ['/bin/sh', '-c', 'echo there; sleep 100'], host='testhost')
+        win.read_until(b'there')
+
+        # In pieces: each is answered, the last one with where the file is
+        content = os.urandom(200000)
+        upload(c, 2, 'shot 1.png', content[:70000], 0)
+        if uploaded(c, 2) != (0, '', ''):
+            raise Failure('upload: the first piece')
+        upload(c, 2, '', content[70000:140000], 0)
+        upload(c, 2, '', content[140000:], 1)
+        if uploaded(c, 2) != (0, '', ''):
+            raise Failure('upload: the second piece')
+        done, where, error = uploaded(c, 2)
+        if (done, where, error) != (1, os.path.join(dropped, 'shot 1.png'), ''):
+            raise Failure(f'upload: the last piece: {done, where, error}')
+        with open(where, 'rb') as f:
+            if f.read() != content:
+                raise Failure('upload: not what was sent')
+        if os.stat(where).st_mode & 0o777 != 0o600 or os.stat(dropped).st_mode & 0o777 != 0o700:
+            raise Failure('upload: readable by others')
+
+        # One of that name is kept: this one's gets a number. A name is a
+        # file's, in that folder, whatever it's given as; an empty file
+        expected = {
+            (3, 'shot 1.png'): 'shot 1-2.png',
+            (4, '/etc/../x/shot 1.png'): 'shot 1-3.png',
+            (5, '../../evil'): 'evil',
+            (6, '.hidden'): '_hidden',
+            (7, 'README'): 'README',
+            (8, 'README'): 'README-2',
+        }
+        for (request, name), written in expected.items():
+            upload(c, request, name, b'' if name == 'README' else b'one piece', 1)
+            got = uploaded(c, request)
+            if got != (1, os.path.join(dropped, written), ''):
+                raise Failure(f'upload: {name}: {got}')
+
+        # Given up: nothing of it is kept; nor of one whose window is gone
+        upload(c, 9, 'partial.bin', b'some', 0)
+        uploaded(c, 9)
+        upload(c, 9, '', b'', 2)
+        other = Client(path)
+        other.hello()
+        upload(other, 1, 'gone.bin', b'some', 0)
+        uploaded(other, 1)
+        other.close()
+        upload(c, 10, 'last.txt', b'last', 1)
+        uploaded(c, 10)
+        expected = sorted(list(expected.values()) + ['shot 1.png', 'last.txt'])
+        deadline = time.time() + TIMEOUT
+        while files() != expected:
+            if time.time() > deadline:
+                raise Failure(f'upload: the files there: {files()}, expected {expected}')
+            time.sleep(.05)
+
+        # What was dropped long ago is removed with the next one
+        old = os.path.join(dropped, 'README')
+        os.utime(old, (time.time() - 40 * 86400,) * 2)
+        upload(c, 11, 'new.txt', b'new', 1)
+        uploaded(c, 11)
+        if os.path.exists(old) or not os.path.exists(os.path.join(dropped, 'new.txt')):
+            raise Failure(f'upload: the old files: {files()}')
+
+        c.send(KILL, u64(170) + u64(1700))
+        win.read_eof()
+        c.close()
+        if wait_exit(proc) != 0:
+            raise Failure('upload: footd failed')
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(remote_path):
+            subprocess.run(['pkill', '-f', '--', f'--socket={remote_path}'])
+
+
 def test_ports(footd, tmp):
     """Another machine's ports, as ports of this one: a server "there" is reached here"""
     path = os.path.join(tmp, 'pl.sock')
@@ -1257,7 +1880,16 @@ def main():
     open(CONFIG, 'w').close()
     ENV = {'PATH': '/usr/bin:/bin', 'HOME': tmp, 'LANG': 'en_US.UTF-8'}
 
-    proc = subprocess.Popen([footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'])
+    # What footd runs to tell the user something of a session without a window
+    # (else: foot's binary, next to footd's), and what it was run with
+    told = os.path.join(tmp, 'told')
+    notifier = os.path.join(tmp, 'notifier')
+    with open(notifier, 'w') as f:
+        f.write(f'#!/bin/sh\n{{ printf "%s|" "$@"; echo; }} >> {told}\n')
+    os.chmod(notifier, 0o755)
+
+    proc = subprocess.Popen([footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'],
+                            env=dict(os.environ, FOOTD_NOTIFY=notifier))
     try:
         deadline = time.time() + TIMEOUT
         while not os.path.exists(path):
@@ -1308,6 +1940,35 @@ def main():
         sessions, _ = list_sessions(c)
         if sessions:
             raise Failure(f'session still there: {sessions}')
+
+        # What a program says about itself (OSC 7501) is part of the state. What
+        # it said was done isn't any more, once a window says it has been seen
+        script = ('printf "\\033]7501;state=done:msg=VGVzdHM=\\033\\\\"; '
+                  'printf "\\033]7501;state=working:id=a:progress=40\\033\\\\"; '
+                  'echo said; sleep 100')
+        said, _ = create(c, 3, 31, ['/bin/sh', '-c', script])
+        said.read_until(b'said')
+        said.close()
+        working = b'\x1b]7501;state=working:id=a:progress=40:foot=kept\x1b\\'
+        said = attach(c, 3, 32)
+        said.read_until(working)
+        if b'\x1b]7501;state=done:msg=VGVzdHM=:foot=kept\x1b\\' not in said.output:
+            raise Failure(f'the snapshot has no status: {said.output[-300:]!r}')
+        c.send(SEEN, u64(3) + u64(32))
+        said.close()
+        said = attach(c, 3, 33)
+        said.read_until(working)
+        if b'state=done' in said.output:
+            raise Failure(f'seen, but in the snapshot: {said.output[-300:]!r}')
+        # A report that isn't the program's (foot @ status), from the window
+        c.send(STATUS, u64(3) + u64(33) + string('state=blocked:id=b:kind=question'))
+        said.close()
+        said = attach(c, 3, 33)
+        said.read_until(b'\x1b]7501;state=blocked:id=b:kind=question:foot=kept\x1b\\')
+        c.send(KILL, u64(3) + u64(33))
+        said.read_eof()
+
+        test_notifications(c, tmp, told)
 
         # Closing a window ends its session (SIGHUP)
         win3, pid3 = create(c, 2, 21, ['/bin/sh', '-c', 'echo up; sleep 100'])
@@ -1397,6 +2058,116 @@ def main():
         if layout != b'a layout':
             raise Failure(f'layout: {layout!r}')
 
+        # A client that asks for it is told with what a session's program
+        # has exited (foot @ wait), as a shell has it, before its window's
+        # socket is closed. One that's closed first: its last window's
+        # client is, with what its program ends of (a SIGHUP). (The others
+        # aren't told: 'c' would have got it instead of a list)
+        told = Client(path)
+        told.hello(CLIENT_ENDED)
+        if not told.features & FEATURE_ENDED:
+            raise Failure(f'no ENDED (features: {told.features})')
+        win, _ = create(told, 40, 401, ['/bin/sh', '-c', 'echo out; exit 7'])
+        expect_ended(told, 40, 401, 7)
+        win.read_eof()
+        if b'out' not in win.output:
+            raise Failure(f'an ended session\'s output: {win.output!r}')
+        win, _ = create(told, 41, 411, ['/bin/sh', '-c', 'kill -TERM $$'])
+        expect_ended(told, 41, 411, 143)
+        win.read_eof()
+        win, _ = create(told, 42, 421, ['/bin/sh', '-c', 'echo up; exec sleep 100'])
+        win.read_until(b'up')
+        win.close()
+        told.send(KILL, u64(42) + u64(421))
+        expect_ended(told, 42, 421, 129)
+        win, _ = create(c, 43, 431, ['/bin/sh', '-c', 'exit 7'])
+        win.read_eof()
+        told.close()
+
+        # foot @ from a session's program: footd is `foot` for it (last in
+        # its PATH), which asks footd; that passes it on to the client
+        # that has the session's window, if it says it answers (as foot
+        # does), and the answers back
+        app = Client(path)
+        app.hello(CLIENT_ENDED | CLIENT_COMMAND)
+        if not app.features & FEATURE_COMMAND:
+            raise Failure(f'no COMMAND (features: {app.features})')
+        # (The agents of this "machine", for foot @ skill --install)
+        agents = os.path.join(tmp, 'agents')
+        os.makedirs(os.path.join(agents, '.claude'))
+        os.makedirs(os.path.join(agents, '.pi'))
+        script = ('foot @ send-text --id=7 "hello\\r"; echo "status $?"; '
+                  'foot @ events; echo "events $?"; '
+                  'OF_ITS=own foot @ launch --type=tab true; echo "launched $?"; '
+                  'foot @ wait --timeout=0.3; echo "waited $?"; '
+                  'FOOT_SESSION=00000000000000ff foot @ ls; echo "elsewhere $?"; '
+                  'FOOT_SESSION= foot @ ls; echo "nowhere $?"; '
+                  'foot @ skill | head -1; '
+                  f'FOOT_AGENTS_HOME={agents} foot @ skill --install; echo "skill $?"; '
+                  f'FOOT_AGENTS_HOME={tmp}/none foot @ skill --install; echo "none $?"; '
+                  'foot; echo "foot $?"; '
+                  'foot @ wait; echo "gone $?"')
+        win, _ = create(app, 50, 501, ['/bin/sh', '-c', script])
+        request, argv, data = expect_command(app, 50)
+        if argv != ['send-text', '--id=7'] or data != b'hello\r':
+            raise Failure(f'COMMAND: {argv}, {data!r}')
+        commanded(app, request, 3, b'its output\n', 'an error')
+        out = win.read_until(b'status 3')
+        if b'its output' not in out or b'foot @: an error' not in out:
+            raise Failure(f'COMMANDED: {out!r}')
+        # (More than one answer: what's not the last is its output so far)
+        request, argv, _ = expect_command(app, 50)
+        if argv != ['events']:
+            raise Failure(f'COMMAND: {argv}')
+        commanded(app, request, 0, b'{"n":1}\n', last=False)
+        win.read_until(b'{"n":1}')
+        commanded(app, request, 0, b'{"n":2}\n', last=False)
+        commanded(app, request, 0)
+        win.read_until(b'events 0')
+        if b'{"n":2}' not in win.output:
+            raise Failure(f'COMMANDED, not the last: {win.output!r}')
+        # (What's launched on this machine has the environment of who asked,
+        # as with foot itself: on another machine, that machine's sessions')
+        request, argv, data = expect_command(app, 50)
+        if argv[:1] + argv[2:] != ['launch', '--type=tab', 'true'] or \
+                b'OF_ITS=own\0' not in data or not data.endswith(b'\0'):
+            raise Failure(f'COMMAND, launch: {argv}, {data[:200]!r}')
+        commanded(app, request, 0, b'8\n')
+        win.read_until(b'launched 0')
+        # (Who asked is gone, here after its --timeout: who was asked is told)
+        request, argv, _ = expect_command(app, 50)
+        r = app.expect(CANCEL)
+        if argv != ['wait'] or r.u64() != request:
+            raise Failure(f'CANCEL: not for {argv}')
+        win.read_until(b'waited 124')
+        # (Not in a session; in none at all. And `foot` is for foot @ only)
+        out = win.read_until(b'foot 1')
+        if b'elsewhere 1' not in out or b'nowhere 1' not in out or \
+                out.count(b"not in a terminal of foot's") != 2 or b'# foot, for agents' not in out:
+            raise Failure(f'foot @, elsewhere: {out!r}')
+        # (The skill, for the agents that are there: what the menu item writes on the Mac)
+        if b'Claude Code and Pi can use foot now' not in out or b'skill 0' not in out or \
+                b'No agent found' not in out or b'none 1' not in out:
+            raise Failure(f'foot @ skill --install: {out!r}')
+        for skills in ('.claude/skills', '.agents/skills'):
+            with open(os.path.join(agents, skills, 'foot', 'SKILL.md')) as f:
+                skill = f.read()
+            if not skill.startswith('---\nname: foot\n') or 'foot @ skill' not in skill:
+                raise Failure(f'foot @ skill --install: {skills}: {skill!r}')
+        # (Who was asked is gone)
+        request, argv, _ = expect_command(app, 50)
+        app.close()
+        win.read_until(b'gone 1')
+        if b'foot is gone' not in win.output:
+            raise Failure(f'foot @, without foot: {win.output!r}')
+        win.read_eof()
+        # (A client that doesn't answer isn't asked: an older foot)
+        win, _ = create(c, 51, 511, ['/bin/sh', '-c', 'foot @ ls; echo "status $?"'])
+        out = win.read_until(b'status 1')
+        if b'an older one' not in out:
+            raise Failure(f'foot @, with an older foot: {out!r}')
+        win.read_eof()
+
         # Another protocol version is turned away
         other = Client(path)
         other.send(HELLO, u32(VERSION + 1) + i32(os.getpid()))
@@ -1435,6 +2206,9 @@ def main():
 
         test_shell_integration(footd, tmp)
         test_remote(footd, tmp)
+        test_kept(footd, tmp)
+        test_restart(footd, tmp)
+        test_upload(footd, tmp)
         test_ports(footd, tmp)
 
         print('footd: all tests passed')

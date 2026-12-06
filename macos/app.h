@@ -33,6 +33,9 @@ bool app_appearance_is_dark(void);  /* The system's, now */
  */
 void app_reload_config(void);
 
+/* foot > Set Up foot for Agents… (agents.m): their skill for foot @; says what it did */
+void agents_set_up(void);
+
 /* macos-quake-hotkey is another one now (the configuration was reloaded) */
 void app_set_quake_hotkey(uint32_t sym, unsigned mods);
 
@@ -71,6 +74,9 @@ void settings_set_font_size(const struct terminal *term);
 
 /* 'key' of 'section' (e.g. "main", "cursor") is 'value' */
 - (void)set:(NSString *)key in:(NSString *)section to:(NSString *)value;
+
+/* 'key' of 'section' isn't assigned any more (its default counts again) */
+- (void)remove:(NSString *)key in:(NSString *)section;
 
 /* NO: it couldn't be written (which is shown) */
 - (BOOL)save;
@@ -155,6 +161,52 @@ NSArray<FootCommand *> *palette_commands(NSResponder *first);
 void app_menus_for(NSResponder *first);
 void palette_run(FootCommand *command);
 
+/* A menu item, for 'first' (as palette_commands()). False: it can't be chosen now */
+bool palette_run_item(NSResponder *first, NSMenuItem *item);
+
+/*
+ * The palette, to choose one of all the menus' commands for something
+ * else than running it (those that can't be chosen now too: they have
+ * no target). 'prompt': what its field says.
+ */
+void palette_pick(NSString *prompt, void (^picked)(FootCommand *command));
+
+/* A menu item's command's title; and its key as the menus show it, e.g. ⇧⌘P (or @"") */
+NSString *palette_title(NSMenuItem *item);
+NSString *palette_shortcut(NSMenuItem *item);
+
+/*
+ * shortcuts.m: the menus' keys that foot.ini's [macos-shortcuts] has,
+ * by the items' titles. Once the menus are there; then the
+ * configuration's (and again when it's reloaded).
+ */
+struct config;
+void shortcuts_init(void);
+void shortcuts_apply(const struct config *conf);
+
+/* What an item is called there: its command's title (the one it had at first) */
+NSString *shortcuts_name(NSMenuItem *item);
+
+/* A menu was filled (one that is when it's opened): its items show their keys */
+void shortcuts_menu_filled(NSMenu *menu);
+
+/*
+ * The event's key is one of foot.ini's: its command is run, for
+ * 'first' (a terminal's view, which has the keyboard). False: it isn't
+ * one, or its command can't be chosen now.
+ */
+bool shortcuts_perform(NSEvent *event, NSResponder *first);
+
+/*
+ * For a menu that's filled when it's opened, as its delegate's
+ * menuHasKeyEquivalent:forEvent:target:action:: whether the key is one
+ * of its commands' (which 'action' runs then)
+ */
+bool shortcuts_menu_key(NSMenu *menu, NSEvent *event, id *target, SEL *action);
+
+/* foot > Change a Shortcut…: a command is chosen in the palette, and its new key pressed */
+void shortcuts_change(void);
+
 /*
  * login.m: logging in to other machines: what ssh asks (e.g. a
  * password) is asked in a window there (and may be kept in the Keychain)
@@ -235,10 +287,12 @@ void hotkey_set_key_equivalent(NSMenuItem *item, uint32_t sym, unsigned mods);
 /*
  * close.m: with something running in the terminal (macos-confirm-close),
  * asks first. Shuts the pane's terminal down, now or once confirmed.
+ * 'undo': it's the user who closes it, and Edit > Undo Close opens it
+ * again (session-layout.h); not what a script closes.
  */
-void window_close(struct wl_window *win);
+void window_close(struct wl_window *win, bool undo);
 
-/* As above, for all panes of 'windows' (e.g. tabs), asking (once) in 'window' */
+/* As above, for all panes of 'windows' (e.g. tabs), asking (once) in 'window'; undone as one */
 void window_close_all(NSWindow *window, NSArray<NSWindow *> *windows);
 
 /*
@@ -259,6 +313,29 @@ NSWindow *tabs_window_create(NSRect content_rect, bool titlebar_tabs);
 /* The pane's colors changed, or it got the focus: the titlebar's follow */
 void tabs_window_colors_changed(struct wl_window *win);
 
+/*
+ * What the window's terminals' programs say about themselves, for its
+ * tab ('state': a status_state, 'progress': -1 if not known, 'tip':
+ * the text, or nil; status.h)
+ */
+void tabs_window_set_status(NSWindow *window, int state, int progress, NSString *tip);
+
+/*
+ * status-view.m: the pane got or lost the focus, or is gone: what its
+ * programs said was done, or failed, has been seen; the tabs and the
+ * Dock say what the others say
+ */
+void status_view_focused(struct wl_window *win);
+void status_view_update(void);
+
+/*
+ * Window > Show Next Waiting Terminal: the next one after the terminal
+ * with the keyboard whose program waits for the user; if none does,
+ * one that failed, or else is done. With 'show', it gets the keyboard.
+ * False: there's none.
+ */
+bool status_view_next(bool show);
+
 /* window.m */
 void window_update_outputs(struct wl_window *win);
 void window_resized(struct wl_window *win);
@@ -276,12 +353,14 @@ void window_set_fixed_title(struct wl_window *win, const char *title);
  * i.e. 'near's directory and foot's environment). A window of its own,
  * or a tab of 'near's window, or a split of 'near' (in 'dir'); tabs and
  * splits run where 'near' does (another machine: without 'cwd' and
- * 'envp', which are this one's). With 'keep_focus', the focus stays
- * where it is (app_keep_focus()). Returns it, or NULL.
+ * 'envp', which are this one's). With 'host', it runs on that machine
+ * whatever it is (a window too), and 'cwd' is a directory there: for a
+ * program there that asks (without 'envp'). With 'keep_focus', the
+ * focus stays where it is (app_keep_focus()). Returns it, or NULL.
  */
 enum launch_type { LAUNCH_WINDOW, LAUNCH_TAB, LAUNCH_SPLIT };
 struct terminal *app_launch(struct terminal *near, enum launch_type type, enum split_dir dir,
-                            const char *cwd, int argc, char *const *argv,
+                            const char *host, const char *cwd, int argc, char *const *argv,
                             const char *const *envp, bool hold, bool keep_focus);
 
 /*

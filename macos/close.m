@@ -1,4 +1,5 @@
 #import "app.h"
+#import "session-layout.h"
 #import "split-view.h"
 #import "view.h"
 
@@ -116,14 +117,26 @@ create_alert(NSString *message, NSString *processes, NSString *button)
     return alert;
 }
 
+static void
+shut_down(NSArray<FootView *> *panes, bool undo)
+{
+    for (FootView *view in panes) {
+        if (view.term == NULL)
+            continue;
+        if (undo)
+            session_layout_closing(view.term->window);
+        term_shutdown(view.term);
+    }
+}
+
 /*
  * Shuts the panes' terminals down, now, or once confirmed (in a sheet
  * on 'nswindow'). The panes may be gone by then: their view's
- * terminal is NULL.
+ * terminal is NULL. 'undo': Edit > Undo Close opens them again.
  */
 static void
 close_panes(NSArray<FootView *> *panes, NSWindow *nswindow, NSString *message,
-            struct wl_window *sheet_pane)
+            struct wl_window *sheet_pane, bool undo)
 {
     NSMutableOrderedSet<NSString *> *processes = [NSMutableOrderedSet orderedSet];
     for (FootView *view in panes) {
@@ -133,10 +146,7 @@ close_panes(NSArray<FootView *> *panes, NSWindow *nswindow, NSString *message,
     }
 
     if (processes.count == 0) {
-        for (FootView *view in panes) {
-            if (view.term != NULL)
-                term_shutdown(view.term);
-        }
+        shut_down(panes, undo);
         return;
     }
 
@@ -157,22 +167,19 @@ close_panes(NSArray<FootView *> *panes, NSWindow *nswindow, NSString *message,
         if (response != NSAlertFirstButtonReturn)
             return;
 
-        for (FootView *view in panes) {
-            if (view.term != NULL)
-                term_shutdown(view.term);
-        }
+        shut_down(panes, undo);
         app_run_hooks();
     }];
 }
 
 void
-window_close(struct wl_window *win)
+window_close(struct wl_window *win, bool undo)
 {
     FootSplitView *splits = (__bridge FootSplitView *)win->splits;
     NSString *message = splits.count > 1 ? @"Close this split?" : @"Close this window?";
 
     close_panes(@[(__bridge FootView *)win->view], (__bridge NSWindow *)win->nswindow,
-                message, win);
+                message, win, undo);
 }
 
 void
@@ -185,7 +192,7 @@ window_close_all(NSWindow *window, NSArray<NSWindow *> *windows)
     }
 
     if (panes.count > 0)
-        close_panes(panes, window, @"Close this window?", NULL);
+        close_panes(panes, window, @"Close this window?", NULL, true);
 }
 
 bool
@@ -204,9 +211,12 @@ app_confirm_quit(bool end_sessions)
             [processes addObject:process];
     }
 
+    const bool confirm_close =
+        tll_length(wayl->terms) > 0 ? tll_front(wayl->terms)->conf->macos.confirm_close : true;
+
     /* And the sessions no window shows (e.g. the quake terminal's, until it's shown) */
     struct session_list sessions;
-    if (end_sessions && tll_front(wayl->terms)->conf->macos.confirm_close &&
+    if (end_sessions && confirm_close &&
         sessions_list(wayl->fdm, &sessions))
     {
         for (size_t i = 0; i < sessions.count; i++) {
@@ -226,7 +236,7 @@ app_confirm_quit(bool end_sessions)
 
     /* Everything ends, the shells too: always asked (unless macos-confirm-close=no) */
     if (end_sessions) {
-        if (!tll_front(wayl->terms)->conf->macos.confirm_close)
+        if (!confirm_close)
             return true;
 
         NSAlert *alert = create_alert(@"Quit foot and end all sessions?",

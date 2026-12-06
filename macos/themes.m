@@ -413,13 +413,15 @@ submenu_item(NSString *title, NSMenu *submenu)
     none.state = s != nil && s.theme_lines.count == 0
         ? NSControlStateValueOn : NSControlStateValueOff;
     [menu addItem:none];
+
+    shortcuts_menu_filled(menu);
 }
 
-/* There are none; don't re-build the menu on every key press */
+/* Only those foot.ini gave one ([macos-shortcuts]); the menu isn't re-built on every key press */
 - (BOOL)menuHasKeyEquivalent:(NSMenu *)menu forEvent:(NSEvent *)event
                       target:(id *)target action:(SEL *)action
 {
-    return NO;
+    return shortcuts_menu_key(menu, event, target, action);
 }
 
 @end

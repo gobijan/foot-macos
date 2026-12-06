@@ -65,6 +65,24 @@ void session_link_resize(struct session_link *link, int cols, int rows,
 void session_link_destroy(struct session_link *link);
 
 /*
+ * Edit > Undo Close (session-layout.h): session_link_destroy() doesn't
+ * end the session of a link that's kept. 'kept' is told instead, with
+ * what sessions_end() takes to end it later: not if a window has
+ * attached to it again by then.
+ */
+typedef void (*sessions_kept_cb)(uint64_t id, uint64_t token);
+void sessions_on_kept(sessions_kept_cb kept);
+void session_link_keep(struct session_link *link);
+void sessions_end(uint64_t id, uint64_t token);
+
+/*
+ * For footd's terminal too (NULL: not a session's): status_seen(), and
+ * a report that's not its programs' (foot @ status; OSC 7501's text)
+ */
+void session_link_seen(struct session_link *link);
+void session_link_status(struct session_link *link, const char *report);
+
+/*
  * What runs in the terminal: footd's session's process (its shell),
  * and its terminal's foreground process group. 0 while unknown.
  */
@@ -73,6 +91,13 @@ pid_t session_link_foreground_pgrp(const struct session_link *link);
 
 /* The session's ID (0 while it's not created) */
 uint64_t session_link_id(const struct session_link *link);
+
+/*
+ * Whether footd will say with what status its program has exited
+ * (control_session_ended()): not an older footd, and not for a session
+ * another window has taken over, or that footd is gone for
+ */
+bool session_link_end_awaited(const struct session_link *link);
 
 /* Whether it runs a command of its own (not just the shell) */
 bool session_link_has_command(const struct session_link *link);
@@ -103,6 +128,23 @@ void sessions_end_detached(void);
  * an older foot, and runs until its sessions have ended).
  */
 void sessions_create_next_on(const char *host);
+
+/*
+ * The same, for what a program on 'host' asks for (foot @ launch,
+ * there): in 'cwd' there (NULL: its user's home), and there only. If
+ * there's no session to be had, there's no terminal either: never one
+ * that runs it on this Mac instead.
+ */
+void sessions_create_next_there(const char *host, const char *cwd);
+
+/*
+ * foot @ from a session's program, through footd (COMMAND): the
+ * terminal that shows the session, or NULL; and the answer to it
+ * ('last': else, more of its output follows). control.m's.
+ */
+struct terminal *sessions_terminal(uint64_t id);
+bool sessions_command_answer(uint64_t request, bool last, int status,
+                             const void *output, size_t len, const char *error);
 const char *session_link_host(const struct session_link *link);
 bool sessions_remote_supported(void);
 
@@ -185,6 +227,22 @@ typedef void (*sessions_ports_cb)(struct terminal *term, const struct session_po
 bool sessions_list_ports(struct session_link *link, sessions_ports_cb done, void *data);
 
 /*
+ * A file for the machine 'link's session runs on (footd-upload.h; for
+ * upload.m), in pieces: sessions_upload_begin() says its name there
+ * (0: it can't be sent), sessions_upload_send() sends a piece ('last':
+ * that's all of it; false: it's given up), and 'answered' is called
+ * for each one that's written: at the end ('done') with where the file
+ * is there, or with an 'error' (the upload is over then).
+ */
+typedef void (*sessions_upload_cb)(uint64_t upload, bool done, const char *path,
+                                   const char *error, void *data);
+bool sessions_upload_supported(void);
+uint64_t sessions_upload_begin(struct session_link *link, const char *name,
+                               sessions_upload_cb answered, void *data);
+bool sessions_upload_send(uint64_t upload, const void *data, size_t len, bool last);
+void sessions_upload_cancel(uint64_t upload);
+
+/*
  * Logging in to other machines: ssh asks (e.g. for a password; footd
  * passes it on). 'ask' asks ('confirm': yes or no, else a secret;
  * 'again': the last answer was wrong), and sessions_answer() answers
@@ -210,6 +268,14 @@ struct session_info {
     bool attached;
     pid_t pid;
     char *title;
+
+    /*
+     * Kept by the footd before (the Mac restarted): not running. The
+     * terminal that attaches to it (sessions_attach_next()) creates it
+     * again instead: a new shell, in the directory the old one was in,
+     * below what it showed.
+     */
+    bool kept;
 };
 
 struct session_list {

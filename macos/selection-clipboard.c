@@ -18,6 +18,7 @@
 
 #include "macros.h"
 #include "terminal.h"
+#include "upload.h"
 #include "uri.h"
 #include "util.h"
 #include "xmalloc.h"
@@ -461,6 +462,10 @@ paste_clipboard_other(struct terminal *other, void *data)
 void
 selection_from_clipboard(struct seat *seat, struct terminal *term, uint32_t serial)
 {
+    /* Files, or a picture, for a terminal on another machine: copied there (upload.h) */
+    if (upload_paste(term))
+        return;
+
     paste_clipboard(seat, term);
 
     /* Send Input to All Splits: each with its own bracketing */

@@ -899,6 +899,72 @@ value_to_spawn_template(struct context *ctx,
 static bool parse_config_file(
     FILE *f, struct config *conf, const char *path, bool errors_are_fatal);
 
+/*
+ * macOS: a key with its modifiers, e.g. Mod1+grave or Cmd+Shift+t (Mod1,
+ * Alt, Option: Option; Mod4, Super, Cmd, Command: Command), or none
+ */
+static bool
+value_to_macos_hotkey(struct context *ctx, uint32_t *sym_ret, unsigned *mods_ret)
+{
+    static const struct {
+        const char *name;
+        enum macos_hotkey_mod mod;
+    } mods[] = {
+        {"Shift", MACOS_HOTKEY_SHIFT},
+        {"Control", MACOS_HOTKEY_CONTROL}, {"Ctrl", MACOS_HOTKEY_CONTROL},
+        {"Mod1", MACOS_HOTKEY_OPTION}, {"Alt", MACOS_HOTKEY_OPTION},
+        {"Option", MACOS_HOTKEY_OPTION},
+        {"Mod4", MACOS_HOTKEY_COMMAND}, {"Super", MACOS_HOTKEY_COMMAND},
+        {"Cmd", MACOS_HOTKEY_COMMAND}, {"Command", MACOS_HOTKEY_COMMAND},
+    };
+
+    *sym_ret = XKB_KEY_NoSymbol;
+    *mods_ret = 0;
+    if (streq(ctx->value, "none"))
+        return true;
+
+    char *copy = xstrdup(ctx->value);
+    char *key = strrchr(copy, '+');
+    unsigned hotkey_mods = 0;
+    bool ok = true;
+
+    if (key == NULL)
+        key = copy;
+    else {
+        *key++ = '\0';
+        for (char *tok_ctx = NULL, *mod = strtok_r(copy, "+", &tok_ctx);
+             mod != NULL && ok;
+             mod = strtok_r(NULL, "+", &tok_ctx))
+        {
+            ok = false;
+            for (size_t i = 0; i < ALEN(mods); i++) {
+                if (streq(mod, mods[i].name)) {
+                    hotkey_mods |= mods[i].mod;
+                    ok = true;
+                }
+            }
+            if (!ok) {
+                LOG_CONTEXTUAL_ERR(
+                    "%s: not one of Shift, Control, Mod1 (Option) or Mod4 (Command)", mod);
+            }
+        }
+    }
+
+    const xkb_keysym_t sym = ok ? xkb_keysym_from_name(key, 0) : XKB_KEY_NoSymbol;
+    if (ok && sym == XKB_KEY_NoSymbol) {
+        LOG_CONTEXTUAL_ERR("not a valid XKB key name: %s", key);
+        ok = false;
+    }
+    free(copy);
+
+    if (!ok)
+        return false;
+
+    *sym_ret = sym;
+    *mods_ret = hotkey_mods;
+    return true;
+}
+
 static bool
 parse_section_main(struct context *ctx)
 {
@@ -1296,62 +1362,8 @@ parse_section_main(struct context *ctx)
     }
 
     else if (streq(key, "macos-quake-hotkey")) {
-        /* E.g. Mod1+grave (Mod1: Option, Mod4: Command), or none */
-        static const struct {
-            const char *name;
-            enum macos_hotkey_mod mod;
-        } mods[] = {
-            {"Shift", MACOS_HOTKEY_SHIFT},
-            {"Control", MACOS_HOTKEY_CONTROL},
-            {"Mod1", MACOS_HOTKEY_OPTION}, {"Alt", MACOS_HOTKEY_OPTION},
-            {"Mod4", MACOS_HOTKEY_COMMAND}, {"Super", MACOS_HOTKEY_COMMAND},
-        };
-
-        conf->macos.quake.hotkey.sym = XKB_KEY_NoSymbol;
-        conf->macos.quake.hotkey.mods = 0;
-        if (streq(ctx->value, "none"))
-            return true;
-
-        char *copy = xstrdup(ctx->value);
-        char *key = strrchr(copy, '+');
-        unsigned hotkey_mods = 0;
-        bool ok = true;
-
-        if (key == NULL)
-            key = copy;
-        else {
-            *key++ = '\0';
-            for (char *tok_ctx = NULL, *mod = strtok_r(copy, "+", &tok_ctx);
-                 mod != NULL && ok;
-                 mod = strtok_r(NULL, "+", &tok_ctx))
-            {
-                ok = false;
-                for (size_t i = 0; i < ALEN(mods); i++) {
-                    if (streq(mod, mods[i].name)) {
-                        hotkey_mods |= mods[i].mod;
-                        ok = true;
-                    }
-                }
-                if (!ok) {
-                    LOG_CONTEXTUAL_ERR(
-                        "%s: not one of Shift, Control, Mod1 (Option) or Mod4 (Command)", mod);
-                }
-            }
-        }
-
-        const xkb_keysym_t sym = ok ? xkb_keysym_from_name(key, 0) : XKB_KEY_NoSymbol;
-        if (ok && sym == XKB_KEY_NoSymbol) {
-            LOG_CONTEXTUAL_ERR("not a valid XKB key name: %s", key);
-            ok = false;
-        }
-        free(copy);
-
-        if (!ok)
-            return false;
-
-        conf->macos.quake.hotkey.sym = sym;
-        conf->macos.quake.hotkey.mods = hotkey_mods;
-        return true;
+        return value_to_macos_hotkey(
+            ctx, &conf->macos.quake.hotkey.sym, &conf->macos.quake.hotkey.mods);
     }
 
     else if (streq(key, "macos-quake-area")) {
@@ -3077,6 +3089,36 @@ parse_section_environment(struct context *ctx)
     return true;
 }
 
+/* macOS: the menus' items' keys, by their titles (macos/shortcuts.m) */
+static bool
+parse_section_macos_shortcuts(struct context *ctx)
+{
+    struct config *conf = ctx->conf;
+
+    uint32_t sym;
+    unsigned mods;
+    if (!value_to_macos_hotkey(ctx, &sym, &mods))
+        return false;
+
+    /* (What the terminal's programs don't get anyway) */
+    if (sym != XKB_KEY_NoSymbol && !(mods & MACOS_HOTKEY_COMMAND)) {
+        LOG_CONTEXTUAL_ERR("a menu's shortcut needs Cmd (e.g. Cmd+Shift+t), or is none");
+        return false;
+    }
+
+    tll_foreach(conf->macos.shortcuts, it) {
+        if (streq(it->item.name, ctx->key)) {
+            it->item.sym = sym;
+            it->item.mods = mods;
+            return true;
+        }
+    }
+
+    tll_push_back(conf->macos.shortcuts,
+                  ((struct macos_shortcut){xstrdup(ctx->key), sym, mods}));
+    return true;
+}
+
 static bool
 parse_section_tweak(struct context *ctx)
 {
@@ -3337,6 +3379,7 @@ enum section {
     SECTION_ENVIRONMENT,
     SECTION_TWEAK,
     SECTION_TOUCH,
+    SECTION_MACOS_SHORTCUTS,
 
     SECTION_COUNT,
 };
@@ -3369,6 +3412,7 @@ static const struct {
     [SECTION_ENVIRONMENT] =     {&parse_section_environment, "environment"},
     [SECTION_TWEAK] =           {&parse_section_tweak, "tweak"},
     [SECTION_TOUCH] =           {&parse_section_touch, "touch"},
+    [SECTION_MACOS_SHORTCUTS] = {&parse_section_macos_shortcuts, "macos-shortcuts"},
 };
 
 static_assert(ALEN(section_info) == SECTION_COUNT, "section info array size mismatch");
@@ -4198,6 +4242,12 @@ config_clone(const struct config *old)
     conf->app_id = xstrdup(old->app_id);
     conf->toplevel_tag = xstrdup(old->toplevel_tag);
     conf->macos.pager = old->macos.pager != NULL ? xstrdup(old->macos.pager) : NULL;
+    memset(&conf->macos.shortcuts, 0, sizeof(conf->macos.shortcuts));
+    tll_foreach(old->macos.shortcuts, it) {
+        struct macos_shortcut copy = it->item;
+        copy.name = xstrdup(copy.name);
+        tll_push_back(conf->macos.shortcuts, copy);
+    }
     conf->word_delimiters = xc32dup(old->word_delimiters);
     conf->scrollback.indicator.text = xc32dup(old->scrollback.indicator.text);
     conf->server_socket_path = xstrdup(old->server_socket_path);
@@ -4300,6 +4350,10 @@ config_free(struct config *conf)
     free(conf->app_id);
     free(conf->toplevel_tag);
     free(conf->macos.pager);
+    tll_foreach(conf->macos.shortcuts, it) {
+        free(it->item.name);
+        tll_remove(conf->macos.shortcuts, it);
+    }
     free(conf->word_delimiters);
     spawn_template_free(&conf->bell.command);
     free(conf->scrollback.indicator.text);

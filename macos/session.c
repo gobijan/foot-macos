@@ -34,6 +34,7 @@
 #define LOG_ENABLE_DBG 0
 #include "log.h"
 #include "config.h"
+#include "control.h"
 #include "fdm.h"
 #include "render.h"
 #include "session-protocol.h"
@@ -60,6 +61,8 @@ struct session_link {
     bool sent;              /* CREATE or ATTACH */
     bool started;           /* footd answered */
     bool detached;          /* It ended, or another window took over */
+    bool kept;              /* Closed, but not ended yet (Edit > Undo Close) */
+    bool lost;              /* footd's FAILED, or DETACHED: its end isn't this window's to hear of */
 
     struct session_size size;
     pid_t pid;
@@ -75,6 +78,7 @@ struct session_link {
     uint32_t scrollback_lines;
 
     char *host;             /* On another machine (over SSH); NULL: here */
+    char *host_cwd;         /* In this directory there; NULL: its user's home */
 };
 
 /* What was asked about another machine's ports, until footd has answered */
@@ -83,6 +87,21 @@ struct port_request {
     struct session_link *link;
     sessions_port_cb opened;    /* sessions_open_port() */
     sessions_ports_cb listed;   /* sessions_list_ports() */
+    void *data;
+};
+
+/* A file that's being sent to another machine, until it's all there */
+/* A session of the footd before (session.h: 'kept') */
+struct dormant {
+    uint64_t id;
+    char *cwd;
+};
+
+struct upload_request {
+    uint64_t id;
+    char *host;
+    char *name;     /* Until its first piece is sent */
+    sessions_upload_cb answered;
     void *data;
 };
 
@@ -100,8 +119,10 @@ static struct {
     uint64_t attach_id;
     bool attach_hold;
 
-    /* sessions_create_next_on() */
+    /* sessions_create_next_on(), sessions_create_next_there() */
     char *next_host;
+    char *next_host_cwd;
+    bool next_only_there;
 
     uint32_t features;      /* footd's (WELCOME) */
     bool welcomed;
@@ -126,6 +147,11 @@ static struct {
 
     /* sessions_open_port(), sessions_list_ports() */
     tll(struct port_request) port_requests;
+    tll(struct upload_request) uploads;
+    sessions_kept_cb kept;
+
+    /* Sessions footd listed as kept, not running: created again by who attaches to them */
+    tll(struct dormant) dormant;
     uint64_t next_request;
 } client = {.conn = {.fd = -1}};
 
@@ -267,6 +293,132 @@ handle_forwarded(struct session_reader *r)
     free(error);
 }
 
+/* None of them is answered any more: they're told why */
+static void
+uploads_end(const char *error)
+{
+    tll_foreach(client.uploads, it) {
+        const struct upload_request upload = it->item;
+        tll_remove(client.uploads, it);
+        upload.answered(upload.id, false, NULL, error, upload.data);
+        free(upload.host);
+        free(upload.name);
+    }
+}
+
+static void
+handle_uploaded(struct session_reader *r)
+{
+    const uint64_t id = session_read_u64(r);
+    const bool done = session_read_u8(r);
+    char *path = session_read_str(r);
+    char *error = session_read_str(r);
+    const bool failed = error != NULL && error[0] != '\0';
+
+    tll_foreach(client.uploads, it) {
+        if (!r->ok || it->item.id != id)
+            continue;
+
+        const struct upload_request upload = it->item;
+        if (done || failed) {
+            tll_remove(client.uploads, it);
+            free(upload.host);
+            free(upload.name);
+        }
+
+        upload.answered(id, done && !failed && path != NULL, path, failed ? error : NULL,
+                        upload.data);
+        break;
+    }
+
+    free(path);
+    free(error);
+}
+
+bool
+sessions_upload_supported(void)
+{
+    return client.conn.fd >= 0 && (client.features & SESSION_FEATURE_UPLOAD);
+}
+
+uint64_t
+sessions_upload_begin(struct session_link *link, const char *name,
+                      sessions_upload_cb answered, void *data)
+{
+    if (link == NULL || link->host == NULL || !sessions_upload_supported())
+        return 0;
+
+    const uint64_t id = ++client.next_request;
+    tll_push_back(client.uploads, ((struct upload_request){
+        .id = id, .host = xstrdup(link->host), .name = xstrdup(name),
+        .answered = answered, .data = data,
+    }));
+    return id;
+}
+
+static bool
+upload_send(struct upload_request *upload, const void *data, size_t len, uint8_t last)
+{
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_UPLOAD);
+    session_msg_u64(&msg, upload->id);
+    session_msg_str(&msg, upload->host);
+    session_msg_str(&msg, upload->name);
+    session_msg_blob(&msg, data, len);
+    session_msg_u8(&msg, last);
+
+    /* Free before send_msg(): a disconnect() inside it frees *upload */
+    free(upload->name);
+    upload->name = NULL;
+
+    const bool ok = send_msg(&msg, -1);
+    session_msg_free(&msg);
+    return ok;
+}
+
+bool
+sessions_upload_send(uint64_t id, const void *data, size_t len, bool last)
+{
+    tll_foreach(client.uploads, it) {
+        if (it->item.id != id)
+            continue;
+
+        if (upload_send(&it->item, data, len, last))
+            return true;
+
+        /* disconnect() may have removed all uploads already */
+        tll_foreach(client.uploads, rem) {
+            if (rem->item.id == id) {
+                free(rem->item.host);
+                free(rem->item.name);
+                tll_remove(client.uploads, rem);
+                break;
+            }
+        }
+        return false;
+    }
+    return false;
+}
+
+void
+sessions_upload_cancel(uint64_t id)
+{
+    tll_foreach(client.uploads, it) {
+        if (it->item.id != id)
+            continue;
+
+        struct upload_request upload = it->item;
+        tll_remove(client.uploads, it);
+
+        /* (Nothing to give up, if nothing of it was sent) */
+        if (upload.name == NULL && client.conn.fd >= 0)
+            upload_send(&upload, NULL, 0, 2);
+        free(upload.host);
+        free(upload.name);
+        return;
+    }
+}
+
 static void
 handle_listening(struct session_reader *r)
 {
@@ -397,6 +549,10 @@ handle_message(uint32_t type, struct session_reader *r)
         handle_listening(r);
         break;
 
+    case SESSION_MSG_UPLOADED:
+        handle_uploaded(r);
+        break;
+
     case SESSION_MSG_ASK: {
         const uint64_t id = session_read_u64(r);
         char *host = session_read_str(r);
@@ -457,7 +613,10 @@ handle_message(uint32_t type, struct session_reader *r)
         if (link != NULL) {
             /* The terminal's socket is at its end now: the window closes */
             link->detached = true;
+            link->lost = true;
             close_footd_fd(link);
+        } else if (r->ok) {
+            control_session_lost(id);
         }
         break;
     }
@@ -468,8 +627,47 @@ handle_message(uint32_t type, struct session_reader *r)
 
         /* Another window attached; footd closes this one's socket */
         struct session_link *link = r->ok ? find_link(id, token) : NULL;
-        if (link != NULL)
+        if (link != NULL) {
             link->detached = true;
+            link->lost = true;
+        }
+        break;
+    }
+
+    case SESSION_MSG_COMMAND: {
+        /* foot @, from a program in a session (control-client.c, through footd) */
+        const uint64_t request = session_read_u64(r);
+        const uint64_t session = session_read_u64(r);
+        char **argv = session_read_strv(r);
+        size_t len;
+        const void *data = session_read_blob(r, &len);
+        if (r->ok)
+            control_session_command(request, session, argv, data, len);
+        session_strv_free(argv);
+        break;
+    }
+
+    case SESSION_MSG_CANCEL: {
+        const uint64_t request = session_read_u64(r);
+        if (r->ok)
+            control_session_command_cancelled(request);
+        break;
+    }
+
+    case SESSION_MSG_ENDED: {
+        const uint64_t id = session_read_u64(r);
+        const uint64_t token = session_read_u64(r);
+        const int exit_code = session_read_i32(r);
+        if (!r->ok)
+            break;
+
+        /*
+         * What ran in it has exited. Its terminal's socket is closed
+         * around now, and the window with it, unless it stays
+         * (--hold): there may be no terminal any more
+         */
+        struct session_link *link = find_link(id, token);
+        control_session_ended(link != NULL ? link->term : NULL, id, exit_code);
         break;
     }
 
@@ -500,14 +698,29 @@ handle_message(uint32_t type, struct session_reader *r)
         for (uint32_t i = 0; i < count && r->ok; i++) {
             struct session_info *info = &list->sessions[list->count];
             info->id = session_read_u64(r);
-            info->attached = session_read_u8(r);
+            const uint8_t attached = session_read_u8(r);
+            info->attached = attached == 1;
+            info->kept = attached == 2;
             info->pid = session_read_i32(r);
             info->title = session_read_str(r);
-            free(session_read_str(r));  /* The working directory */
+            char *cwd = session_read_str(r);  /* The working directory */
             if (r->ok)
                 list->count++;
             else
                 free(info->title);
+
+            /* One that isn't running any more: where its new shell starts */
+            if (r->ok && info->kept) {
+                tll_foreach(client.dormant, it) {
+                    if (it->item.id == info->id) {
+                        free(it->item.cwd);
+                        tll_remove(client.dormant, it);
+                    }
+                }
+                tll_push_back(client.dormant, ((struct dormant){.id = info->id, .cwd = cwd}));
+                cwd = NULL;
+            }
+            free(cwd);
         }
 
         size_t len;
@@ -583,14 +796,24 @@ disconnect(void)
     if (client.remotes_changed != NULL)
         client.remotes_changed(NULL, 0, client.remotes_data);
     port_requests_end(NULL, false, "footd is gone");
+    uploads_end("footd is gone");
 
     tll_foreach(client.links, it) {
         struct session_link *link = it->item;
         if (link->sent) {
             link->detached = true;
+            link->lost = true;
             close_footd_fd(link);
         }
     }
+
+    tll_foreach(client.dormant, it) {
+        free(it->item.cwd);
+        tll_remove(client.dormant, it);
+    }
+
+    /* Nor is it heard with what their programs exit */
+    control_sessions_lost();
 }
 
 /* footd: next to foot */
@@ -691,7 +914,7 @@ connect_footd(bool start)
     session_msg_begin(&msg, SESSION_MSG_HELLO);
     session_msg_u32(&msg, SESSION_PROTOCOL_VERSION);
     session_msg_i32(&msg, getpid());
-    session_msg_u32(&msg, SESSION_CLIENT_ASK);
+    session_msg_u32(&msg, SESSION_CLIENT_ASK | SESSION_CLIENT_ENDED | SESSION_CLIENT_COMMAND);
     const bool ok = send_msg(&msg, -1);
     session_msg_free(&msg);
     return ok;
@@ -713,16 +936,38 @@ session_link_new(struct fdm *fdm, const struct config *conf, const char *cwd,
 
     char *host = client.next_host;
     client.next_host = NULL;
+    char *host_cwd = client.next_host_cwd;
+    client.next_host_cwd = NULL;
+
+    /*
+     * Asked for by a program there: there, or not at all. Without a
+     * session, the terminal would run it here (a PTY of its own): one
+     * that can't be opened is no terminal (term_init())
+     */
+    const bool only_there = client.next_only_there;
+    client.next_only_there = false;
+    static const char no_pty[] = "/dev/null/not-on-this-mac";
+    if (only_there && host == NULL) {
+        free(host_cwd);
+        *pty_path = no_pty;
+        return NULL;
+    }
 
     /* (A session that's restored is attached to, also without macos-sessions) */
     if (!client.enabled || (!conf->macos.sessions && attach_id == 0 && host == NULL)) {
         free(host);
+        free(host_cwd);
+        if (only_there)
+            *pty_path = no_pty;
         return NULL;
     }
 
     client.fdm = fdm;
-    if (!connect_footd(true)) {
+    if (!connect_footd(true) || (only_there && !sessions_remote_supported())) {
         free(host);
+        free(host_cwd);
+        if (only_there)
+            *pty_path = no_pty;
         return NULL;
     }
 
@@ -730,6 +975,9 @@ session_link_new(struct fdm *fdm, const struct config *conf, const char *cwd,
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) < 0) {
         LOG_ERRNO("failed to create a socket for a session");
         free(host);
+        free(host_cwd);
+        if (only_there)
+            *pty_path = no_pty;
         return NULL;
     }
 
@@ -741,17 +989,42 @@ session_link_new(struct fdm *fdm, const struct config *conf, const char *cwd,
         setsockopt(fds[i], SOL_SOCKET, SO_RCVBUF, &buffer_size, sizeof(buffer_size));
     }
 
+    /*
+     * One that was kept, and isn't running: created again (footd has
+     * what it showed), in the directory its shell was in
+     */
+    char *kept_cwd = NULL;
+    bool kept = false;
+    tll_foreach(client.dormant, it) {
+        if (attach_id != 0 && it->item.id == attach_id) {
+            kept = true;
+            kept_cwd = it->item.cwd;
+            tll_remove(client.dormant, it);
+        }
+    }
+    if (kept) {
+        if (kept_cwd == NULL || kept_cwd[0] != '/' || access(kept_cwd, X_OK) < 0) {
+            const char *home = getenv("HOME");
+            free(kept_cwd);
+            kept_cwd = xstrdup(home != NULL && home[0] == '/' ? home : "/");
+        }
+        cwd = kept_cwd;
+    }
+
     struct session_link *link = xcalloc(1, sizeof(*link));
     *link = (struct session_link){
         .window_fd = fds[0],
         .footd_fd = fds[1],
-        .attach = attach_id != 0,
+        .attach = attach_id != 0 && !kept,
         .held = attach_id != 0 && attach_hold,
         .id = attach_id,
         .login_shell = conf->login_shell,
         .scrollback_lines = conf->scrollback.lines,
         .host = host,
+        .host_cwd = host != NULL ? host_cwd : NULL,
     };
+    if (host == NULL)
+        free(host_cwd);
 
     while (link->id == 0)
         arc4random_buf(&link->id, sizeof(link->id));
@@ -761,6 +1034,7 @@ session_link_new(struct fdm *fdm, const struct config *conf, const char *cwd,
     *pty_path = link->pty_path;
 
     link->cwd = xstrdup(cwd != NULL ? cwd : "/");
+    free(kept_cwd);
     link->argv = strv_dup(argc > 0 ? argv : NULL);
     link->envp = strv_dup(envp != NULL ? (char *const *)envp : environ);
     link->conf_path = xstrdup(conf->conf_path != NULL ? conf->conf_path : "");
@@ -842,6 +1116,7 @@ open_session(struct session_link *link)
         session_msg_strv(&msg, (const char *const *)link->argv);
         session_msg_strv(&msg, (const char *const *)link->envp);
         session_msg_str(&msg, link->host);
+        session_msg_str(&msg, link->host_cwd);
     }
 
     link->sent = true;
@@ -895,19 +1170,76 @@ session_link_resize(struct session_link *link, int cols, int rows,
 }
 
 void
+sessions_on_kept(sessions_kept_cb kept)
+{
+    client.kept = kept;
+}
+
+void
+session_link_keep(struct session_link *link)
+{
+    if (link != NULL)
+        link->kept = true;
+}
+
+void
+sessions_end(uint64_t id, uint64_t token)
+{
+    if (client.conn.fd < 0)
+        return;
+
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_KILL);
+    session_msg_u64(&msg, id);
+    session_msg_u64(&msg, token);
+    send_msg(&msg, -1);
+    session_msg_free(&msg);
+}
+
+void
+session_link_seen(struct session_link *link)
+{
+    if (link == NULL || !link->sent || link->detached)
+        return;
+
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_SEEN);
+    session_msg_u64(&msg, link->id);
+    session_msg_u64(&msg, link->token);
+    send_msg(&msg, -1);
+    session_msg_free(&msg);
+}
+
+void
+session_link_status(struct session_link *link, const char *report)
+{
+    if (link == NULL || !link->sent || link->detached)
+        return;
+
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_STATUS);
+    session_msg_u64(&msg, link->id);
+    session_msg_u64(&msg, link->token);
+    session_msg_str(&msg, report);
+    send_msg(&msg, -1);
+    session_msg_free(&msg);
+}
+
+void
 session_link_destroy(struct session_link *link)
 {
     if (link == NULL)
         return;
 
-    /* Closing the window ends its session; quitting foot doesn't */
+    /*
+     * Closing the window ends its session; quitting foot doesn't. One
+     * that's kept ends later (sessions_end()), unless the close is undone
+     */
     if (link->sent && !link->detached && !client.detaching) {
-        struct session_msg msg = {0};
-        session_msg_begin(&msg, SESSION_MSG_KILL);
-        session_msg_u64(&msg, link->id);
-        session_msg_u64(&msg, link->token);
-        send_msg(&msg, -1);
-        session_msg_free(&msg);
+        if (link->kept && client.kept != NULL)
+            client.kept(link->id, link->token);
+        else
+            sessions_end(link->id, link->token);
     }
 
     close_footd_fd(link);
@@ -929,7 +1261,15 @@ session_link_destroy(struct session_link *link)
     free(link->term_env);
     free(link->shell);
     free(link->host);
+    free(link->host_cwd);
     free(link);
+}
+
+bool
+session_link_end_awaited(const struct session_link *link)
+{
+    return link != NULL && link->sent && !link->lost && client.conn.fd >= 0 &&
+        client.welcomed && (client.features & SESSION_FEATURE_ENDED);
 }
 
 const char *
@@ -943,6 +1283,48 @@ sessions_create_next_on(const char *host)
 {
     free(client.next_host);
     client.next_host = host != NULL && host[0] != '\0' ? xstrdup(host) : NULL;
+    free(client.next_host_cwd);
+    client.next_host_cwd = NULL;
+    client.next_only_there = false;
+}
+
+void
+sessions_create_next_there(const char *host, const char *cwd)
+{
+    sessions_create_next_on(host);
+    free(client.next_host_cwd);
+    client.next_host_cwd = cwd != NULL && cwd[0] != '\0' ? xstrdup(cwd) : NULL;
+    client.next_only_there = host != NULL;
+}
+
+struct terminal *
+sessions_terminal(uint64_t id)
+{
+    tll_foreach(client.links, it) {
+        const struct session_link *link = it->item;
+        if (link->id == id && link->term != NULL && link->started && !link->detached &&
+            link->term->window != NULL && !link->term->shutdown.in_progress)
+        {
+            return link->term;
+        }
+    }
+    return NULL;
+}
+
+bool
+sessions_command_answer(uint64_t request, bool last, int status,
+                        const void *output, size_t len, const char *error)
+{
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_COMMANDED);
+    session_msg_u64(&msg, request);
+    session_msg_u8(&msg, last);
+    session_msg_i32(&msg, status);
+    session_msg_blob(&msg, output, len);
+    session_msg_str(&msg, error);
+    const bool ok = send_msg(&msg, -1);
+    session_msg_free(&msg);
+    return ok;
 }
 
 bool
@@ -1175,6 +1557,14 @@ sessions_fini(void)
         session_conn_flush(&client.conn);
     }
     disconnect();
+    tll_foreach(client.dormant, it) {
+        free(it->item.cwd);
+        tll_remove(client.dormant, it);
+    }
+    free(client.next_host);
+    client.next_host = NULL;
+    free(client.next_host_cwd);
+    client.next_host_cwd = NULL;
 }
 
 /*

@@ -23,9 +23,15 @@ int footd_bridge(const char *socket_path);
  * ports (CONNECT and PORTS, which it answers itself; footd-ports.h).
  * 3: nothing new to ask it for; it's for a machine to get a footd
  * that doesn't keep what scrolled for as long as a session runs, and
- * that starts without the bridge's descriptors.
+ * that starts without the bridge's descriptors. 4: nothing new to ask
+ * it for either; its footd says with what status a session's program
+ * has exited (ENDED: foot @ wait). 5: a session's directory may be
+ * asked for (CREATE's), and its footd passes on foot @ from the
+ * sessions' programs (COMMAND), with `foot` for them to call. 6:
+ * files for its machine (UPLOAD, which it answers itself;
+ * footd-upload.h).
  */
-#define FOOTD_BRIDGE_LEVEL 3
+#define FOOTD_BRIDGE_LEVEL 6
 
 /* This footd's executable (NULL: unknown) */
 char *footd_own_path(void);

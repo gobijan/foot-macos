@@ -19,10 +19,12 @@
  * windows left. Nothing wakes it up while idle.
  */
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <locale.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -69,11 +71,13 @@
 #include "macros.h"
 #include "rlimits.h"
 #include "reaper.h"
+#include "control.h"
 #include "footd-bridge.h"
 #include "footd-ports.h"
 #include "session-mux.h"
 #include "session-protocol.h"
 #include "snapshot.h"
+#include "status.h"
 #include "terminal.h"
 #include "user-notification.h"
 #include "util.h"
@@ -164,6 +168,16 @@ struct session {
     struct attachment *attachment;
     bool killed;
 
+    /* Its window is on another machine (footd-bridge.c's $FOOT_REMOTE) */
+    bool window_there;
+
+    /* notify(): when the user was last told something of it */
+    struct timespec notified;
+
+    /* What ran in it has exited by itself, with this (waitpid()'s) status */
+    bool exited;
+    int status;
+
     /*
      * The window that was attached last: it may still end the session,
      * once detached (its socket is closed before it says so)
@@ -179,6 +193,15 @@ struct client {
     bool writing;
     bool watching;  /* WATCH: told about the other machines (REMOTES) */
     bool asks;      /* It answers ASK (foot, with windows; HELLO) */
+    bool ends;      /* It's told ENDED (HELLO) */
+    bool commands;  /* It answers COMMAND (HELLO): foot, or the footd a window is at */
+};
+
+/* A session of the footd before, kept (see "the sessions here"): its state is in a file */
+struct dormant {
+    uint64_t id;
+    char *cwd;
+    char *title;
 };
 
 /* An answer to ssh's prompt, and the ssh (its token) it was given to last */
@@ -263,6 +286,18 @@ struct remote_session {
     uint64_t last_token;
 };
 
+/*
+ * foot @ COMMAND from a session's program (COMMAND), passed on to who
+ * has its window, until that has answered for the last time
+ */
+struct command {
+    uint64_t id;            /* Ours: what it's passed on with */
+    struct client *from;    /* Who asked: a client here (control-client.c); or */
+    struct remote *remote;  /* the footd of the machine the session is on */
+    uint64_t from_id;       /* Their number for it */
+    struct client *to;
+};
+
 /* A connection to a port of ours, until footd --bridge is connected to the one there */
 struct forward_connection {
     uint32_t channel;
@@ -297,6 +332,14 @@ struct ports_request {
     uint64_t sent;
 };
 
+/* A file a window sends to another machine (UPLOAD), until it's all there */
+struct upload_request {
+    struct client *client;
+    uint64_t id;
+    struct remote *remote;
+    uint64_t sent;
+};
+
 static struct {
     struct fdm *fdm;
     struct reaper *reaper;
@@ -314,6 +357,7 @@ static struct {
     /* Sessions on other machines */
     tll(struct remote *) remotes;
     tll(struct remote_session *) remote_sessions;
+    tll(struct dormant *) dormant;
     int network_fd;         /* Its changes (notify(3)); -1: not watched */
     int network_token;
     int network_timer;      /* Until they've settled; -1: none */
@@ -325,22 +369,40 @@ static struct {
     tll(struct forward *) forwards;
     tll(struct forward_request) forward_requests;
     tll(struct ports_request) ports_requests;
+    tll(struct upload_request) upload_requests;
+
+    /* foot @, from the sessions' programs, until answered */
+    tll(struct command) commands;
+    uint64_t next_command;
+    char *stand_in;         /* The folder with `foot` for them (in their PATH); NULL: none */
 
     /* The windows' layout, from the last window to tell */
     void *layout;
     size_t layout_len;
 
+    /* What's kept for the next footd is written then (see kept_write()); -1: no timer yet */
+    int kept_timer;
+    bool kept_dirty;
+    bool leaving;       /* The sessions on other machines aren't ended: forgotten here */
+
     bool listen_paused;
     int running_lock;   /* Held while footd runs (see session_running_path()) */
 
     volatile sig_atomic_t quit;
-} footd = {.listen_fd = -1, .running_lock = -1, .network_fd = -1, .network_timer = -1};
+} footd = {
+    .listen_fd = -1, .running_lock = -1, .network_fd = -1, .network_timer = -1, .kept_timer = -1,
+};
 
 extern char **environ;
 
 static void session_free(struct session *s);
 static void detach(struct attachment *att);
 static void listen_pause(bool pause);
+struct session_reader;
+static bool command_pass_on(struct client *from, struct remote *remote, uint64_t from_id,
+                            struct session_reader *r);
+static void commands_cancel(const struct client *from, const struct remote *remote,
+                            const uint64_t *id);
 
 static bool
 set_nonblocking(int fd)
@@ -412,6 +474,22 @@ send_started(struct client *c, const struct session *s, uint64_t token)
     session_msg_u64(&msg, s->id);
     session_msg_u64(&msg, token);
     session_msg_i32(&msg, s->pid);
+    client_send(c, &msg, -1);
+    session_msg_free(&msg);
+}
+
+/* What ran in a session has exited: for foot @ wait (NULL: there's nobody to tell) */
+static void
+send_ended(struct client *c, uint64_t id, uint64_t token, int exit_code)
+{
+    if (c == NULL || !c->ends)
+        return;
+
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_ENDED);
+    session_msg_u64(&msg, id);
+    session_msg_u64(&msg, token);
+    session_msg_i32(&msg, exit_code);
     client_send(c, &msg, -1);
     session_msg_free(&msg);
 }
@@ -917,6 +995,131 @@ attach(struct session *s, struct client *c, uint64_t token, int fd,
  * Sessions
  */
 
+/*
+ * Notifications without a window
+ *
+ * What a session's programs want the user to know (a notification of
+ * theirs; one waits for the user, is done, or failed: status.h) is the
+ * window's to show. With none (foot has quit while an agent works; the
+ * quake terminal that hasn't been shown since foot started), it would
+ * be lost when it matters most. footd is no application, and can't
+ * show one: foot's binary does (next to footd's, in foot.app:
+ * notify-detached.m), as foot's. A click on it opens foot, and the
+ * window that shows the session by then.
+ *
+ * Only on the Mac the user sits at: not for a session whose window is
+ * on another machine. $FOOTD_NOTIFY (tests): what's run instead.
+ */
+
+#if defined(__APPLE__)
+static void
+notifier_exited(struct reaper *reaper, pid_t pid, int status, void *data)
+{
+}
+#endif
+
+static void
+notify(struct session *s, const char *title, const char *body)
+{
+#if defined(__APPLE__)
+    if (s->attachment != NULL || s->window_there || s->killed)
+        return;
+
+    /* Each one is a process: a second apart, at least (a program may send many) */
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if ((s->notified.tv_sec != 0 || s->notified.tv_nsec != 0) &&
+        (now.tv_sec - s->notified.tv_sec) * 1000 +
+        (now.tv_nsec - s->notified.tv_nsec) / 1000000 < 1000)
+    {
+        return;
+    }
+    s->notified = now;
+
+    const char *program = getenv("FOOTD_NOTIFY");
+    char *foot = NULL;
+    if (program == NULL || program[0] == '\0') {
+        char *own = footd_own_path();
+        char *slash = own != NULL ? strrchr(own, '/') : NULL;
+        if (slash == NULL) {
+            free(own);
+            return;
+        }
+
+        *slash = '\0';
+        program = foot = xasprintf("%s/foot", own);
+        free(own);
+    }
+
+    char id[17];
+    snprintf(id, sizeof(id), "%016llx", (unsigned long long)s->id);
+    char *const argv[] = {
+        (char *)program, "@", "--notify", id, (char *)title, (char *)body, NULL,
+    };
+
+    /* Nothing of footd's is its (the sessions' PTYs, the windows' sockets) */
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    for (int fd = STDIN_FILENO; fd <= STDERR_FILENO; fd++)
+        posix_spawn_file_actions_addinherit_np(&actions, fd);
+
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+    posix_spawnattr_setflags(
+        &attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_CLOEXEC_DEFAULT);
+
+    sigset_t mask;
+    sigemptyset(&mask);
+    posix_spawnattr_setsigmask(&attr, &mask);
+    sigset_t defaults;
+    sigfillset(&defaults);
+    posix_spawnattr_setsigdefault(&attr, &defaults);
+
+    pid_t pid;
+    const int err = posix_spawn(&pid, program, &actions, &attr, argv, environ);
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&actions);
+
+    if (err != 0)
+        LOG_WARN("failed to run %s: %s", program, strerror(err));
+    else
+        reaper_add(footd.reaper, pid, &notifier_exited, NULL);
+    free(foot);
+#endif
+}
+
+/* headless_on_notification() */
+static void
+session_notification(struct terminal *term, const char *title, const char *body)
+{
+    tll_foreach(footd.sessions, it) {
+        if (it->item->term == term) {
+            notify(it->item, title, body);
+            return;
+        }
+    }
+}
+
+/* control-client.c's: foot's (footd shows no notifications itself) */
+int
+notify_detached(int argc, char *const *argv)
+{
+    return -1;
+}
+
+/* headless_on_exit(): before its terminal is gone */
+static void
+session_exited(struct terminal *term, int status)
+{
+    tll_foreach(footd.sessions, it) {
+        if (it->item->term == term) {
+            it->item->exited = true;
+            it->item->status = status;
+            return;
+        }
+    }
+}
+
 /* footd's terminal is gone: what ran in it has exited (term_shutdown()) */
 static void
 session_terminated(void *data, int exit_code)
@@ -925,6 +1128,16 @@ session_terminated(void *data, int exit_code)
 
     LOG_INFO("session %016llx: ended (%d)", (unsigned long long)s->id, exit_code);
     s->term = NULL;
+
+    /*
+     * Its window (the one it had last, if that closed it) is told with
+     * what, as a shell has it: a signal's number isn't an exit code's
+     */
+    if (s->exited && WIFSIGNALED(s->status))
+        exit_code = 128 + WTERMSIG(s->status);
+    send_ended(s->attachment != NULL ? s->attachment->client : s->last_client,
+               s->id, s->attachment != NULL ? s->attachment->token : s->last_token,
+               exit_code);
 
     /* What's left in the PTY goes to the window */
     if (s->pty >= 0 && !s->killed) {
@@ -990,6 +1203,109 @@ session_free(struct session *s)
     free(s);
 }
 
+/*
+ * What a session's programs get on top of 'envp': which session they're
+ * in, and where footd is ($FOOT_SESSION, $FOOTD_SOCKET), for foot @
+ * (control-client.c); and `foot` itself in their PATH: this footd by
+ * that name (see main()). Last, for a session of a window here: for
+ * where there's no foot. First, for one of a window on another machine:
+ * a foot that's installed here may be an older one, which would ask
+ * the foot here (that runs any other `foot`: foot_stand_in()).
+ * Returns a list to free (its strings too).
+ */
+static char **
+session_environment(uint64_t id, char **envp)
+{
+    size_t count = 0;
+    while (envp[count] != NULL)
+        count++;
+
+    /* Its window is on another machine (footd-bridge.c's $FOOT_REMOTE) */
+    bool remote = false;
+    bool browser = false;
+    for (size_t i = 0; i < count; i++) {
+        remote = remote || strncmp(envp[i], "FOOT_REMOTE=", 12) == 0;
+        browser = browser || (strncmp(envp[i], "BROWSER=", 8) == 0 && envp[i][8] != '\0');
+    }
+
+    char **env = xcalloc(count + 4, sizeof(env[0]));
+    size_t n = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (strncmp(envp[i], "FOOT_SESSION=", 13) == 0 ||
+            strncmp(envp[i], "FOOTD_SOCKET=", 13) == 0)
+        {
+            continue;
+        }
+
+        if (footd.stand_in != NULL && strncmp(envp[i], "PATH=", 5) == 0) {
+            /* (Not twice: a session started from one) */
+            const char *dirs = envp[i] + 5;
+            const size_t len = strlen(footd.stand_in);
+            const char *found = strstr(dirs, footd.stand_in);
+            const bool there = found != NULL && (found == dirs || found[-1] == ':') &&
+                               (found[len] == '\0' || found[len] == ':');
+
+            if (dirs[0] == '\0' || (there && (!remote || found == dirs)))
+                env[n++] = xstrdup(envp[i]);
+            else if (remote)
+                env[n++] = xasprintf("PATH=%s:%s", footd.stand_in, dirs);
+            else
+                env[n++] = xasprintf("PATH=%s:%s", dirs, footd.stand_in);
+            continue;
+        }
+        env[n++] = xstrdup(envp[i]);
+    }
+
+    env[n++] = xasprintf("FOOT_SESSION=%016llx", (unsigned long long)id);
+    env[n++] = xasprintf("FOOTD_SOCKET=%s", footd.socket_path);
+
+    /*
+     * A browser, for a program on a machine without a screen: the one
+     * where the window is (foot @ open), unless the user has set one
+     */
+    if (remote && !browser && footd.stand_in != NULL)
+        env[n++] = xasprintf("BROWSER=%s/foot-open", footd.stand_in);
+    return env;
+}
+
+/* `foot`, for the sessions' programs: a link to this footd, in a folder of its own */
+static void
+stand_in_create(void)
+{
+    char *own = footd_own_path();
+    const char *slash = strrchr(footd.socket_path, '/');
+    if (own == NULL || slash == NULL) {
+        free(own);
+        return;
+    }
+
+    char *dir = xasprintf("%.*s/bin", (int)(slash - footd.socket_path), footd.socket_path);
+    bool ok = true;
+
+    /* (foot-open URL: foot @ open URL, for $BROWSER, which is a command's name) */
+    static const char *const names[] = {"foot", "foot-open"};
+    for (size_t i = 0; i < ALEN(names) && ok; i++) {
+        char *path = xasprintf("%s/%s", dir, names[i]);
+        char target[PATH_MAX];
+        const ssize_t len = readlink(path, target, sizeof(target) - 1);
+        ok = len > 0 && (size_t)len == strlen(own) && memcmp(target, own, len) == 0;
+        if (!ok) {
+            mkdir(dir, 0700);
+            unlink(path);
+            ok = symlink(own, path) == 0;
+            if (!ok)
+                LOG_ERRNO("%s: failed to link to footd", path);
+        }
+        free(path);
+    }
+
+    free(own);
+    if (ok)
+        footd.stand_in = dir;
+    else
+        free(dir);
+}
+
 static struct session *
 session_create(uint64_t id, const char *cwd, const char *conf_path,
                const char *term_env, const char *shell, bool login_shell,
@@ -1044,10 +1360,15 @@ session_create(uint64_t id, const char *cwd, const char *conf_path,
     while (argv[argc] != NULL)
         argc++;
 
+    for (size_t i = 0; envp[i] != NULL; i++)
+        s->window_there = s->window_there || strncmp(envp[i], "FOOT_REMOTE=", 12) == 0;
+
+    char **env = session_environment(id, envp);
     s->term = headless_term_new(
         conf, cwd[0] != '\0' ? cwd : "/", argc, argv,
-        (const char *const *)envp, true, &s->pty, &s->replies,
+        (const char *const *)env, true, &s->pty, &s->replies,
         &session_terminated, s);
+    session_strv_free(env);
 
     if (s->term == NULL) {
         *error = "failed to start";
@@ -1159,8 +1480,8 @@ static const char uninstall_command[] =
     "sh -c 'f=\"$HOME/.local/bin/footd\"; "
     "[ -e \"$f\" ] || { echo \"there is no ~/.local/bin/footd\" >&2; exit 1; }; "
     "pkill -TERM -u \"$(id -u)\" -f \"/[.]local/bin/footd( |$)\"; rm -f \"$f\"; "
-    "s=\"${XDG_STATE_HOME:-$HOME/.local/state}/foot\"; rm -f \"$s\"/sessions-*; "
-    "rm -rf \"$s/shell-integration\"; "
+    "s=\"${XDG_STATE_HOME:-$HOME/.local/state}/foot\"; rm -rf \"$s\"/sessions-*; "
+    "rm -rf \"$s/shell-integration\" \"$s/bin\" \"$s/dropped\"; "
     "rmdir \"$s\" 2>/dev/null; exit 0'";
 
 /* A check is answered within this (milliseconds), or the connection is lost */
@@ -1303,6 +1624,7 @@ remote_session_close_window(struct remote_session *rs)
 }
 
 static void remotes_changed(void);
+static void kept_changed(void);
 
 static void remote_maybe_idle(struct remote *r);
 static void remote_forwards_close(struct remote *r);
@@ -1311,6 +1633,7 @@ static void
 remote_session_free(struct remote_session *rs)
 {
     struct remote *r = rs->remote;
+    const bool kept = rs->started;
     remote_session_close_window(rs);
     tll_foreach(footd.remote_sessions, it) {
         if (it->item == rs) {
@@ -1322,6 +1645,8 @@ remote_session_free(struct remote_session *rs)
     free(rs);
     remote_maybe_idle(r);
     remotes_changed();
+    if (kept)
+        kept_changed();
 }
 
 /* Windows wait for it (disconnected): it's connected again for them */
@@ -1349,6 +1674,12 @@ remote_unused(const struct remote *r)
     tll_foreach(footd.forwards, it) {
         const struct forward *f = it->item;
         if (f->remote == r && (tll_length(f->channels) > 0 || tll_length(f->connecting) > 0))
+            return false;
+    }
+
+    /* Nor is a file being uploaded to it */
+    tll_foreach(footd.upload_requests, it) {
+        if (it->item.remote == r)
             return false;
     }
     return true;
@@ -1570,6 +1901,94 @@ send_listening_error(struct client *c, uint64_t request, const char *error)
     session_msg_free(&msg);
 }
 
+static void
+send_uploaded_error(struct client *c, uint64_t request, const char *error)
+{
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_UPLOADED);
+    session_msg_u64(&msg, request);
+    session_msg_u8(&msg, 0);
+    session_msg_str(&msg, NULL);
+    session_msg_str(&msg, error);
+    client_send(c, &msg, -1);
+    session_msg_free(&msg);
+}
+
+static void
+send_upload(struct remote *remote, uint64_t sent, const char *name, const void *data,
+            size_t len, uint8_t last)
+{
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_UPLOAD);
+    session_msg_u64(&msg, sent);
+    session_msg_str(&msg, name);
+    session_msg_blob(&msg, data, len);
+    session_msg_u8(&msg, last);
+    remote_send(remote, &msg);
+    session_msg_free(&msg);
+}
+
+/*
+ * A piece of a file for another machine (footd-upload.h): passed on to
+ * footd --bridge there, which writes and answers it (UPLOADED)
+ */
+static bool
+handle_upload(struct client *c, struct session_reader *r)
+{
+    const uint64_t request = session_read_u64(r);
+    char *host = session_read_str(r);
+    char *name = session_read_str(r);
+    size_t len;
+    const void *data = session_read_blob(r, &len);
+    const uint8_t last = session_read_u8(r);
+    if (!r->ok || host == NULL) {
+        free(host);
+        free(name);
+        return false;
+    }
+
+    struct upload_request *known = NULL;
+    tll_foreach(footd.upload_requests, it) {
+        if (it->item.client == c && it->item.id == request) {
+            known = &it->item;
+
+            /* (That's the last of it to pass on) */
+            if (last == 2) {
+                send_upload(known->remote, known->sent, NULL, NULL, 0, 2);
+                tll_remove(footd.upload_requests, it);
+                known = NULL;
+            }
+            break;
+        }
+    }
+
+    const bool first = name != NULL && name[0] != '\0';
+    if (last == 2) {
+        /* (Given up) */
+    } else if (known != NULL) {
+        send_upload(known->remote, known->sent, name, data, len, last);
+    } else if (first) {
+        struct remote *remote = remote_find(host);
+        if (remote == NULL || remote->mux == NULL || !remote->connected)
+            send_uploaded_error(c, request, "the machine isn't connected");
+        else if (tll_length(footd.upload_requests) >= 32)
+            send_uploaded_error(c, request, "too many uploads at once");
+        else {
+            const uint64_t sent = ++footd.next_id;
+            tll_push_back(footd.upload_requests, ((struct upload_request){
+                .client = c, .id = request, .remote = remote, .sent = sent,
+            }));
+            send_upload(remote, sent, name, data, len, last);
+        }
+    } else {
+        send_uploaded_error(c, request, "no file name");
+    }
+
+    free(host);
+    free(name);
+    return true;
+}
+
 static void forward_close(struct forward *f);
 
 /* A program here connects to the port */
@@ -1688,6 +2107,12 @@ remote_requests_fail(struct remote *r, const char *why)
         send_listening_error(it->item.client, it->item.id, why);
         tll_remove(footd.ports_requests, it);
     }
+    tll_foreach(footd.upload_requests, it) {
+        if (it->item.remote != r)
+            continue;
+        send_uploaded_error(it->item.client, it->item.id, why);
+        tll_remove(footd.upload_requests, it);
+    }
 }
 
 /* Its ports are closed here */
@@ -1743,6 +2168,41 @@ forward_channel_closed(struct remote *r, uint32_t channel)
             }
         }
     }
+}
+
+/* footd --bridge's answer to a piece of a file: for the window that sends it. False: malformed */
+static bool
+remote_uploaded(struct remote *remote, struct session_reader *r)
+{
+    const uint64_t sent = session_read_u64(r);
+    struct session_reader rest = *r;
+    const bool done = session_read_u8(r);
+    free(session_read_str(r));
+    char *error = session_read_str(r);
+    if (!r->ok) {
+        free(error);
+        return false;
+    }
+
+    tll_foreach(footd.upload_requests, it) {
+        if (it->item.remote != remote || it->item.sent != sent)
+            continue;
+
+        struct session_msg msg = {0};
+        session_msg_begin(&msg, SESSION_MSG_UPLOADED);
+        session_msg_u64(&msg, it->item.id);
+        session_msg_raw(&msg, rest.p, rest.end - rest.p);
+        client_send(it->item.client, &msg, -1);
+        session_msg_free(&msg);
+
+        /* That's all of it, or all there'll be */
+        if (done || (error != NULL && error[0] != '\0'))
+            tll_remove(footd.upload_requests, it);
+        break;
+    }
+
+    free(error);
+    return true;
 }
 
 /* footd --bridge's answers: CONNECTED, REFUSED, LISTENING. False: malformed */
@@ -1902,6 +2362,7 @@ handle_ports(struct client *c, uint64_t request, const char *host)
 
 static bool fdm_disconnected_window(struct fdm *fdm, int fd, int events, void *data);
 static void notify_disconnected(struct remote_session *rs);
+static void ssh_log_read(struct remote *r);
 static void ask_install(struct remote_session *rs);
 static void remote_install(struct remote *r);
 
@@ -1929,7 +2390,8 @@ remote_send_with_window(struct remote_session *rs, struct session_msg *msg, int 
     const uint32_t channel = remote_next_channel(r);
 
     if (r->mux == NULL || !session_mux_announce(r->mux, channel) || !remote_send(r, msg)) {
-        /* Lost meanwhile: attached again, once connected */
+        /* Lost meanwhile: attached again, once connected. (Why, if ssh said so already) */
+        ssh_log_read(r);
         keep_disconnected(rs, fd);
         return;
     }
@@ -2078,6 +2540,45 @@ remote_message(struct session_mux *mux, uint32_t type, struct session_reader *r,
         return remote_ports_message(remote, type, r);
     }
 
+    if (type == SESSION_MSG_UPLOADED)
+        return remote_uploaded(remote, r);
+
+    if (type == SESSION_MSG_COMMAND || type == SESSION_MSG_CANCEL) {
+        /* foot @, from a program in a session there: for foot here */
+        const uint64_t id = session_read_u64(r);
+        if (!r->ok)
+            return false;
+        if (type == SESSION_MSG_CANCEL) {
+            commands_cancel(NULL, remote, &id);
+            return true;
+        }
+        return command_pass_on(NULL, remote, id, r);
+    }
+
+    if (type == SESSION_MSG_ENDED) {
+        /*
+         * What ran in a session there has exited. Its window's socket
+         * is closed around now: before that, or after (it's another
+         * socket there), when the session is known here no more. Then
+         * all are told; a session's ID is one's only.
+         */
+        const uint64_t id = session_read_u64(r);
+        const uint64_t token = session_read_u64(r);
+        const int exit_code = session_read_i32(r);
+        if (!r->ok)
+            return false;
+
+        const struct remote_session *rs = remote_session_find(id);
+        if (rs != NULL && rs->remote == remote) {
+            send_ended(rs->client != NULL ? rs->client : rs->last_client, id, token, exit_code);
+            return true;
+        }
+
+        tll_foreach(footd.clients, it)
+            send_ended(it->item, id, token, exit_code);
+        return true;
+    }
+
     if (type != SESSION_MSG_STARTED && type != SESSION_MSG_FAILED &&
         type != SESSION_MSG_DETACHED)
     {
@@ -2095,7 +2596,10 @@ remote_message(struct session_mux *mux, uint32_t type, struct session_reader *r,
 
     switch (type) {
     case SESSION_MSG_STARTED:
-        rs->started = true;
+        if (!rs->started) {
+            rs->started = true;
+            kept_changed();
+        }
         rs->told = false;
         session_msg_free(&rs->create);
 
@@ -2233,8 +2737,6 @@ fdm_remote_timer(struct fdm *fdm, int fd, int events, void *data)
     return true;
 }
 
-static void ssh_log_read(struct remote *r);
-
 /* Connecting again, for the windows: after a while; then they're told it's up to them */
 static void
 remote_retry(struct remote *r)
@@ -2288,6 +2790,7 @@ remote_disconnected(struct remote *r)
     }
 
     remote_forwards_lost(r);
+    commands_cancel(NULL, r, NULL);
     session_mux_destroy(r->mux);
     r->mux = NULL;
 
@@ -3090,6 +3593,7 @@ remote_connect(struct remote *r)
     session_msg_begin(&msg, SESSION_MSG_HELLO);
     session_msg_u32(&msg, SESSION_PROTOCOL_VERSION);
     session_msg_i32(&msg, getpid());
+    session_msg_u32(&msg, SESSION_CLIENT_ENDED | SESSION_CLIENT_COMMAND);
     remote_send(r, &msg);
     session_msg_free(&msg);
 
@@ -3214,6 +3718,7 @@ static pid_t
 remote_free(struct remote *r)
 {
     remote_forwards_close(r);
+    commands_cancel(NULL, r, NULL);
     session_mux_destroy(r->mux);
     const pid_t ssh = r->ssh;
     if (ssh > 0)
@@ -3338,8 +3843,603 @@ remote_kill(struct remote_session *rs, uint64_t token)
 }
 
 /*
+ * foot @, from the sessions' programs
+ */
+
+/* To who asked: a client here, or the other machine's footd */
+static void
+command_answer(const struct command *cmd, bool last, int status, const void *output,
+               size_t len, const char *error)
+{
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_COMMANDED);
+    session_msg_u64(&msg, cmd->from_id);
+    session_msg_u8(&msg, last);
+    session_msg_i32(&msg, status);
+    session_msg_blob(&msg, output, len);
+    session_msg_str(&msg, error);
+    if (cmd->from != NULL)
+        client_send(cmd->from, &msg, -1);
+    else if (cmd->remote != NULL)
+        remote_send(cmd->remote, &msg);
+    session_msg_free(&msg);
+}
+
+/*
+ * COMMAND: 'r' is after its number. For a session of who asks only: a
+ * client here, for those here ('remote' NULL); another machine's footd,
+ * for those there.
+ */
+static bool
+command_pass_on(struct client *from, struct remote *remote, uint64_t from_id,
+                struct session_reader *r)
+{
+    struct session_reader rest = *r;
+    const uint64_t session = session_read_u64(r);
+    if (!r->ok)
+        return false;
+
+    struct command cmd = {.from = from, .remote = remote, .from_id = from_id};
+    const char *error = NULL;
+
+    if (remote != NULL) {
+        const struct remote_session *rs = remote_session_find(session);
+        if (rs == NULL || rs->remote != remote)
+            error = "not in a terminal of foot's";
+        else
+            cmd.to = rs->client;
+    } else {
+        const struct session *s = session_find(session);
+        if (s == NULL)
+            error = "not in a terminal of foot's";
+        else
+            cmd.to = s->attachment != NULL ? s->attachment->client : NULL;
+    }
+
+    if (error == NULL && cmd.to == NULL)
+        error = "no window of foot's shows this terminal now";
+    else if (error == NULL && !cmd.to->commands)
+        error = "the foot that shows this terminal is an older one: it's not to be asked";
+
+    if (error != NULL) {
+        command_answer(&cmd, true, EXIT_FAILURE, NULL, 0, error);
+        return true;
+    }
+
+    cmd.id = ++footd.next_command;
+    tll_push_back(footd.commands, cmd);
+
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_COMMAND);
+    session_msg_u64(&msg, cmd.id);
+    session_msg_raw(&msg, rest.p, rest.end - rest.p);
+    client_send(cmd.to, &msg, -1);
+    session_msg_free(&msg);
+    return true;
+}
+
+/* COMMANDED, from who it was passed on to */
+static bool
+command_answered(struct client *c, struct session_reader *r)
+{
+    const uint64_t id = session_read_u64(r);
+    const bool last = session_read_u8(r);
+    const int status = session_read_i32(r);
+    size_t len;
+    const void *output = session_read_blob(r, &len);
+    char *error = session_read_str(r);
+    if (!r->ok) {
+        free(error);
+        return false;
+    }
+
+    tll_foreach(footd.commands, it) {
+        if (it->item.id == id && it->item.to == c) {
+            command_answer(&it->item, last, status, output, len, error);
+            if (last)
+                tll_remove(footd.commands, it);
+            break;
+        }
+    }
+    free(error);
+    return true;
+}
+
+/* Who asked is gone (or says so: 'id', its number): who was asked needn't answer */
+static void
+commands_cancel(const struct client *from, const struct remote *remote, const uint64_t *id)
+{
+    tll_foreach(footd.commands, it) {
+        const struct command *cmd = &it->item;
+        if (cmd->from != from || cmd->remote != remote || (id != NULL && cmd->from_id != *id))
+            continue;
+
+        struct session_msg msg = {0};
+        session_msg_begin(&msg, SESSION_MSG_CANCEL);
+        session_msg_u64(&msg, cmd->id);
+        client_send(cmd->to, &msg, -1);
+        session_msg_free(&msg);
+        tll_remove(footd.commands, it);
+    }
+}
+
+/* Who was asked is gone: it won't answer */
+static void
+commands_unanswered(const struct client *to)
+{
+    tll_foreach(footd.commands, it) {
+        if (it->item.to == to) {
+            command_answer(&it->item, true, EXIT_FAILURE, NULL, 0,
+                           "foot is gone (or the connection to it)");
+            tll_remove(footd.commands, it);
+        }
+    }
+}
+
+/*
  * Messages
  */
+
+/*
+ * Kept for the next footd: the sessions on other machines
+ *
+ * They run on when this footd is gone (the Mac restarts, or footd is
+ * replaced). Which ones there are, and the windows' layout, is in a
+ * file next to the socket: the next footd lists them, and foot's
+ * windows attach to them as to any (one that has ended meanwhile isn't
+ * there any more: FAILED, and it's forgotten).
+ */
+
+#define KEPT_VERSION 1
+
+/* The layout changes with each of a window's moves: written once they've settled */
+#define KEPT_DELAY 300
+
+static char *
+kept_path(void)
+{
+    return footd.socket_path != NULL ? xasprintf("%s.kept", footd.socket_path) : NULL;
+}
+
+/*
+ * Sessions that were created there (not those that are about to be),
+ * and the ones here that aren't running any more ("the sessions here",
+ * below): the layout is theirs too
+ */
+static bool
+kept_any(void)
+{
+    tll_foreach(footd.remote_sessions, it) {
+        if (it->item->started)
+            return true;
+    }
+    return tll_length(footd.dormant) > 0;
+}
+
+/* All of it, or the file of before */
+static bool
+write_whole(const char *path, const uint8_t *data, size_t len)
+{
+    char *tmp = xasprintf("%s.new", path);
+    const int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    bool ok = fd >= 0;
+    for (size_t done = 0; ok && done < len;) {
+        const ssize_t n = write(fd, data + done, len - done);
+        if (n < 0 && errno == EINTR)
+            continue;
+        ok = n > 0;
+        done += ok ? (size_t)n : 0;
+    }
+    if (fd >= 0)
+        ok = close(fd) == 0 && ok;
+    if (!ok || rename(tmp, path) < 0) {
+        LOG_ERRNO("%s: failed to write", path);
+        unlink(tmp);
+        ok = false;
+    }
+    free(tmp);
+    return ok;
+}
+
+/* A file's first 'max' bytes (to free); NULL: there's none, or it's empty */
+static uint8_t *
+read_file(const char *path, size_t max, size_t *len)
+{
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return NULL;
+
+    struct stat st;
+    uint8_t *data = NULL;
+    *len = 0;
+    if (fstat(fd, &st) == 0 && st.st_size > 0) {
+        const size_t size = (uintmax_t)st.st_size < max ? (size_t)st.st_size : max;
+        data = xmalloc(size);
+        while (*len < size) {
+            const ssize_t n = read(fd, data + *len, size - *len);
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n <= 0)
+                break;
+            *len += n;
+        }
+    }
+    close(fd);
+    return data;
+}
+
+static void
+kept_write(void)
+{
+    footd.kept_dirty = false;
+    timer_set(footd.kept_timer, 0);
+
+    char *path = kept_path();
+    if (path == NULL)
+        return;
+
+    if (!kept_any()) {
+        unlink(path);
+        free(path);
+        return;
+    }
+
+    uint32_t count = 0;
+    tll_foreach(footd.remote_sessions, it)
+        count += it->item->started;
+
+    /* A message's payload (without its header) */
+    struct session_msg msg = {0};
+    session_msg_begin(&msg, SESSION_MSG_SESSIONS);
+    const size_t header = msg.len;
+    session_msg_u32(&msg, KEPT_VERSION);
+    session_msg_u32(&msg, count);
+    tll_foreach(footd.remote_sessions, it) {
+        if (!it->item->started)
+            continue;
+        session_msg_u64(&msg, it->item->id);
+        session_msg_str(&msg, it->item->remote->host);
+    }
+    session_msg_blob(&msg, footd.layout, footd.layout_len);
+
+    write_whole(path, msg.data + header, msg.len - header);
+    session_msg_free(&msg);
+    free(path);
+}
+
+static bool
+fdm_kept_timer(struct fdm *fdm, int fd, int events, void *data)
+{
+    if (timer_expired(fd) && footd.kept_dirty)
+        kept_write();
+    return true;
+}
+
+static void
+kept_changed(void)
+{
+    if (footd.leaving)
+        return;
+
+    footd.kept_dirty = true;
+    if (footd.kept_timer < 0)
+        footd.kept_timer = timer_new(&fdm_kept_timer, NULL);
+    if (footd.kept_timer >= 0)
+        timer_set(footd.kept_timer, KEPT_DELAY);
+    else
+        kept_write();
+}
+
+/* When footd starts: what the one before kept */
+static void
+kept_read(void)
+{
+    char *path = kept_path();
+    size_t len = 0;
+    uint8_t *data = path != NULL ? read_file(path, SESSION_MAX_PAYLOAD, &len) : NULL;
+    free(path);
+    if (data == NULL)
+        return;
+
+    struct session_reader r = {.p = data, .end = data + len, .ok = true};
+    if (session_read_u32(&r) != KEPT_VERSION || !r.ok) {
+        LOG_WARN("the sessions on other machines, of before: not read");
+        free(data);
+        return;
+    }
+
+    const uint32_t count = session_read_u32(&r);
+    for (uint32_t i = 0; i < count && r.ok; i++) {
+        const uint64_t id = session_read_u64(&r);
+        char *host = session_read_str(&r);
+
+        if (r.ok && id != 0 && host != NULL && host[0] != '\0' && host[0] != '-' &&
+            session_find(id) == NULL && remote_session_find(id) == NULL)
+        {
+            struct remote_session *rs = xmalloc(sizeof(*rs));
+            *rs = (struct remote_session){
+                .id = id, .remote = remote_get(host), .fd = -1, .started = true};
+            tll_push_back(footd.remote_sessions, rs);
+            LOG_INFO("session %016llx: on %s, from before", (unsigned long long)id, host);
+        }
+        free(host);
+    }
+
+    size_t layout_len;
+    const void *layout = session_read_blob(&r, &layout_len);
+    if (r.ok && layout_len > 0 && footd.layout == NULL && kept_any()) {
+        footd.layout = xmemdup(layout, layout_len);
+        footd.layout_len = layout_len;
+    }
+    if (!r.ok)
+        LOG_WARN("the sessions on other machines, of before: not all read");
+    free(data);
+}
+
+/*
+ * Kept for the next footd: the sessions here
+ *
+ * When footd is told to quit (SIGTERM: the user logs out, the Mac
+ * restarts), what runs in its sessions ends. What they showed doesn't
+ * have to be gone with it: each session's state (its snapshot, with
+ * the scrollback) and its shell's directory are written to a folder
+ * next to the socket, for the user only. The next footd lists them as
+ * sessions that aren't running any more (SESSIONS: attached is 2),
+ * with the windows' layout of before. foot opens its windows for them,
+ * and creates each one again (CREATE, with its ID): a new shell in that
+ * directory, below what was there.
+ *
+ * Not kept: one whose window is on another machine (it's that
+ * machine's footd that lists it, and it would find it gone), and
+ * nothing when footd ends otherwise (a crash, the power): then, it's
+ * as before.
+ */
+
+#define STATE_VERSION 1
+
+/* One that nobody opened again is forgotten (and its file removed) */
+#define STATE_DAYS 30
+
+/* What's read of a file to list it, and all of it at most */
+#define STATE_HEAD (64 * 1024)
+#define STATE_MAX ((size_t)1 << 30)
+
+static char *
+state_folder(void)
+{
+    return footd.socket_path != NULL ? xasprintf("%s.state", footd.socket_path) : NULL;
+}
+
+static char *
+state_path(uint64_t id)
+{
+    return xasprintf("%s.state/%016llx", footd.socket_path, (unsigned long long)id);
+}
+
+static struct dormant *
+dormant_find(uint64_t id)
+{
+    tll_foreach(footd.dormant, it) {
+        if (it->item->id == id)
+            return it->item;
+    }
+    return NULL;
+}
+
+/* It's running again, or not wanted any more */
+static void
+dormant_forget(struct dormant *d)
+{
+    char *path = state_path(d->id);
+    unlink(path);
+    free(path);
+
+    tll_foreach(footd.dormant, it) {
+        if (it->item == d) {
+            tll_remove(footd.dormant, it);
+            break;
+        }
+    }
+    free(d->cwd);
+    free(d->title);
+    free(d);
+
+    if (tll_length(footd.dormant) == 0) {
+        char *folder = state_folder();
+        rmdir(folder);
+        free(folder);
+    }
+    kept_changed();
+}
+
+/* The directory a process is in */
+static bool
+pid_cwd(pid_t pid, char cwd[static PATH_MAX])
+{
+    if (pid <= 0)
+        return false;
+
+#if defined(__APPLE__)
+    struct proc_vnodepathinfo info;
+    if (proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, sizeof(info)) != sizeof(info))
+        return false;
+    strlcpy(cwd, info.pvi_cdir.vip_path, PATH_MAX);
+#else
+    char link[64];
+    snprintf(link, sizeof(link), "/proc/%d/cwd", (int)pid);
+    const ssize_t len = readlink(link, cwd, PATH_MAX - 1);
+    if (len <= 0)
+        return false;
+    cwd[len] = '\0';
+#endif
+    return cwd[0] == '/';
+}
+
+/* footd quits: what its sessions show, for the next one */
+static void
+state_save(void)
+{
+    char *folder = state_folder();
+    if (folder == NULL)
+        return;
+
+    tll_foreach(footd.sessions, it) {
+        struct session *s = it->item;
+        if (s->killed || s->exited || s->term == NULL || s->window_there ||
+            dormant_find(s->id) != NULL)
+        {
+            continue;
+        }
+
+        if (mkdir(folder, 0700) < 0 && errno != EEXIST) {
+            LOG_ERRNO("%s: failed to create", folder);
+            break;
+        }
+
+        /* Its shell's directory; else, what a program said it was in (OSC 7) */
+        char cwd[PATH_MAX];
+        if (!pid_cwd(s->pid, cwd))
+            snprintf(cwd, sizeof(cwd), "%s", s->term->cwd != NULL ? s->term->cwd : "");
+
+        size_t len;
+        char *snapshot = snapshot_create(s->term, &len);
+
+        /* A message's payload (without its header) */
+        struct session_msg msg = {0};
+        session_msg_begin(&msg, SESSION_MSG_SESSIONS);
+        const size_t header = msg.len;
+        session_msg_u32(&msg, STATE_VERSION);
+        session_msg_u64(&msg, s->id);
+        session_msg_size(&msg, &s->size);
+        session_msg_str(&msg, cwd);
+        session_msg_str(&msg, s->term->window_title);
+        session_msg_blob(&msg, snapshot, len);
+        free(snapshot);
+
+        char *path = state_path(s->id);
+        if (write_whole(path, msg.data + header, msg.len - header)) {
+            struct dormant *d = xmalloc(sizeof(*d));
+            *d = (struct dormant){
+                .id = s->id,
+                .cwd = xstrdup(cwd),
+                .title = xstrdup(s->term->window_title != NULL ? s->term->window_title : ""),
+            };
+            tll_push_back(footd.dormant, d);
+            footd.kept_dirty = true;
+            LOG_INFO("session %016llx: kept for the next footd", (unsigned long long)s->id);
+        }
+        free(path);
+        session_msg_free(&msg);
+    }
+    free(folder);
+}
+
+/* What a file says: false if it isn't one of ours (or more than 'data' has, for the state) */
+static bool
+state_parse(const uint8_t *data, size_t len, uint64_t *id, struct session_size *size,
+            char **cwd, char **title, const void **state, size_t *state_len)
+{
+    struct session_reader r = {.p = data, .end = data + len, .ok = true};
+    if (session_read_u32(&r) != STATE_VERSION || !r.ok)
+        return false;
+
+    *id = session_read_u64(&r);
+    *size = session_read_size(&r);
+    *cwd = session_read_str(&r);
+    *title = session_read_str(&r);
+    if (!r.ok || *id == 0) {
+        free(*cwd);
+        free(*title);
+        return false;
+    }
+
+    if (state != NULL) {
+        *state = session_read_blob(&r, state_len);
+        if (!r.ok) {
+            free(*cwd);
+            free(*title);
+            return false;
+        }
+    }
+    return true;
+}
+
+/* When footd starts: the sessions the one before kept */
+static void
+state_read(void)
+{
+    char *folder = state_folder();
+    DIR *dir = folder != NULL ? opendir(folder) : NULL;
+    if (dir == NULL) {
+        free(folder);
+        return;
+    }
+
+    const time_t now = time(NULL);
+    const struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (entry->d_name[0] == '.')
+            continue;
+
+        char *path = xasprintf("%s/%s", folder, entry->d_name);
+        struct stat st;
+        size_t len = 0;
+        uint8_t *data = NULL;
+        if (stat(path, &st) == 0 && S_ISREG(st.st_mode) &&
+            now - st.st_mtime < (time_t)STATE_DAYS * 24 * 60 * 60)
+        {
+            data = read_file(path, STATE_HEAD, &len);
+        }
+
+        uint64_t id;
+        struct session_size size;
+        char *cwd = NULL, *title = NULL;
+        char name[17];
+        const bool parsed = data != NULL &&
+            state_parse(data, len, &id, &size, &cwd, &title, NULL, NULL);
+        if (parsed &&
+            snprintf(name, sizeof(name), "%016llx", (unsigned long long)id) == 16 &&
+            strcmp(name, entry->d_name) == 0 && dormant_find(id) == NULL)
+        {
+            struct dormant *d = xmalloc(sizeof(*d));
+            *d = (struct dormant){.id = id, .cwd = cwd, .title = title};
+            tll_push_back(footd.dormant, d);
+            LOG_INFO("session %016llx: kept, from before", (unsigned long long)id);
+        } else {
+            /* Old, or not one (a half-written one too) */
+            free(cwd);
+            free(title);
+            unlink(path);
+        }
+        free(data);
+        free(path);
+    }
+    closedir(dir);
+
+    if (tll_length(footd.dormant) == 0)
+        rmdir(folder);
+    free(folder);
+}
+
+/*
+ * A session that was kept is created again: its new terminal starts
+ * with what the old one showed. What ran there is gone, and so is what
+ * it had set (modes, the alternate screen, colors): the shell that
+ * starts has a terminal as new, below a line that says so.
+ */
+static void
+state_restore(struct session *s, const void *state, size_t len)
+{
+    static const char restored[] =
+        "\033[!p\033]104\033\\\033]110\033\\\033]111\033\\\033]112\033\\\033[0m"
+        "\r\n\033[2m[Restored: what ran here has ended]\033[22m\r\n";
+
+    headless_term_feed(s->term, state, len);
+    headless_term_feed(s->term, restored, sizeof(restored) - 1);
+
+    /* (What worked, or waited for the user: not any more) */
+    status_exited(s->term);
+}
 
 static bool
 handle_create(struct client *c, struct session_reader *r)
@@ -3356,6 +4456,7 @@ handle_create(struct client *c, struct session_reader *r)
     char **argv = session_read_strv(r);
     char **envp = session_read_strv(r);
     char *host = session_read_more(r) ? session_read_str(r) : NULL;
+    char *there_cwd = session_read_more(r) ? session_read_str(r) : NULL;
     int fd = session_conn_take_fd(&c->conn);
 
     bool ok = r->ok && fd >= 0;
@@ -3370,13 +4471,15 @@ handle_create(struct client *c, struct session_reader *r)
          * configuration file, the shell and the environment are that
          * machine's there (its bridge's, footd-bridge.c), and this
          * environment may have what's for nobody else (tokens, keys).
+         * Unless a directory there is asked for (foot @ launch, from a
+         * program there).
          */
         struct session_msg msg = {0};
         session_msg_begin(&msg, SESSION_MSG_CREATE);
         session_msg_u64(&msg, id);
         session_msg_u64(&msg, token);
         session_msg_size(&msg, &size);
-        session_msg_str(&msg, NULL);
+        session_msg_str(&msg, there_cwd);
         session_msg_str(&msg, NULL);
         session_msg_str(&msg, term_env);
         session_msg_str(&msg, NULL);
@@ -3395,10 +4498,42 @@ handle_create(struct client *c, struct session_reader *r)
         remote_attach_window(rs, c, token, &size, fd);
         fd = -1;
     } else {
+        /* One that was kept (see "the sessions here"): in the size its state is of, first */
+        struct dormant *kept = dormant_find(id);
+        uint8_t *file = NULL;
+        const void *state = NULL;
+        size_t state_len = 0;
+        struct session_size first = size;
+        if (kept != NULL) {
+            char *path = state_path(id);
+            size_t len = 0;
+            file = read_file(path, STATE_MAX, &len);
+            free(path);
+
+            uint64_t kept_id;
+            struct session_size kept_size;
+            char *kept_cwd, *kept_title;
+            if (file != NULL && state_parse(file, len, &kept_id, &kept_size, &kept_cwd,
+                                            &kept_title, &state, &state_len))
+            {
+                if (kept_size.cols > 0 && kept_size.rows > 0)
+                    first = kept_size;
+                free(kept_cwd);
+                free(kept_title);
+            } else
+                state = NULL;
+        }
+
         const char *error = NULL;
         struct session *s = session_create(
             id, cwd, conf_path, term_env, shell, login_shell, scrollback,
-            argv, envp, &size, &error);
+            argv, envp, &first, &error);
+
+        if (s != NULL && state != NULL)
+            state_restore(s, state, state_len);
+        if (s != NULL && kept != NULL)
+            dormant_forget(kept);
+        free(file);
 
         if (s == NULL)
             send_failed(c, id, token, error);
@@ -3421,6 +4556,7 @@ handle_create(struct client *c, struct session_reader *r)
     free(term_env);
     free(shell);
     free(host);
+    free(there_cwd);
     session_strv_free(argv);
     session_strv_free(envp);
     return ok;
@@ -3482,7 +4618,7 @@ handle_list(struct client *c)
     struct session_msg msg = {0};
     session_msg_begin(&msg, SESSION_MSG_SESSIONS);
 
-    uint32_t count = tll_length(footd.remote_sessions);
+    uint32_t count = tll_length(footd.remote_sessions) + tll_length(footd.dormant);
     tll_foreach(footd.sessions, it) {
         if (!it->item->killed)
             count++;
@@ -3511,6 +4647,16 @@ handle_list(struct client *c)
         session_msg_str(&msg, NULL);
     }
 
+    /* Kept by the footd before: not running (attached: 2), until created again */
+    tll_foreach(footd.dormant, it) {
+        const struct dormant *d = it->item;
+        session_msg_u64(&msg, d->id);
+        session_msg_u8(&msg, 2);
+        session_msg_i32(&msg, 0);
+        session_msg_str(&msg, d->title);
+        session_msg_str(&msg, d->cwd);
+    }
+
     session_msg_blob(&msg, footd.layout, footd.layout_len);
     client_send(c, &msg, -1);
     session_msg_free(&msg);
@@ -3529,7 +4675,10 @@ handle_message(struct client *c, uint32_t type, struct session_reader *r)
     case SESSION_MSG_HELLO: {
         uint32_t version = session_read_u32(r);
         session_read_i32(r);
-        c->asks = session_read_more(r) && (session_read_u32(r) & SESSION_CLIENT_ASK);
+        const uint32_t features = session_read_more(r) ? session_read_u32(r) : 0;
+        c->asks = features & SESSION_CLIENT_ASK;
+        c->ends = features & SESSION_CLIENT_ENDED;
+        c->commands = features & SESSION_CLIENT_COMMAND;
         if (!r->ok || version != SESSION_PROTOCOL_VERSION) {
             LOG_ERR("client (PID=%d): protocol version %u (expected %d)",
                     c->pid, version, SESSION_PROTOCOL_VERSION);
@@ -3543,10 +4692,27 @@ handle_message(struct client *c, uint32_t type, struct session_reader *r)
         session_msg_u32(&msg, SESSION_PROTOCOL_VERSION);
         session_msg_i32(&msg, getpid());
         session_msg_u32(&msg, SESSION_FEATURE_REMOTE | SESSION_FEATURE_UNINSTALL |
-                              SESSION_FEATURE_WATCH | SESSION_FEATURE_PORTS);
+                              SESSION_FEATURE_WATCH | SESSION_FEATURE_PORTS |
+                              SESSION_FEATURE_ENDED | SESSION_FEATURE_COMMAND |
+                              SESSION_FEATURE_UPLOAD);
         client_send(c, &msg, -1);
         session_msg_free(&msg);
         return true;
+    }
+
+    case SESSION_MSG_COMMAND: {
+        const uint64_t id = session_read_u64(r);
+        return r->ok && command_pass_on(c, NULL, id, r);
+    }
+
+    case SESSION_MSG_COMMANDED:
+        return command_answered(c, r);
+
+    case SESSION_MSG_CANCEL: {
+        const uint64_t id = session_read_u64(r);
+        if (r->ok)
+            commands_cancel(c, NULL, &id);
+        return r->ok;
     }
 
     case SESSION_MSG_CREATE:
@@ -3580,6 +4746,58 @@ handle_message(struct client *c, uint32_t type, struct session_reader *r)
         return true;
     }
 
+    case SESSION_MSG_UPLOAD:
+        return handle_upload(c, r);
+
+    case SESSION_MSG_SEEN: {
+        uint64_t id = session_read_u64(r);
+        uint64_t token = session_read_u64(r);
+        if (!r->ok)
+            return false;
+
+        struct session *s = attached_session(c, id, token);
+        if (s != NULL && s->term != NULL)
+            status_seen(s->term);
+
+        struct remote_session *rs = s == NULL ? remote_session_find(id) : NULL;
+        if (rs != NULL && rs->client == c && rs->token == token) {
+            struct session_msg msg = {0};
+            session_msg_begin(&msg, SESSION_MSG_SEEN);
+            session_msg_u64(&msg, id);
+            session_msg_u64(&msg, token);
+            remote_send(rs->remote, &msg);
+            session_msg_free(&msg);
+        }
+        return true;
+    }
+
+    case SESSION_MSG_STATUS: {
+        uint64_t id = session_read_u64(r);
+        uint64_t token = session_read_u64(r);
+        char *report = session_read_str(r);
+        if (!r->ok || report == NULL) {
+            free(report);
+            return false;
+        }
+
+        struct session *s = attached_session(c, id, token);
+        if (s != NULL && s->term != NULL)
+            wayl_program_status(s->term, report);
+
+        struct remote_session *rs = s == NULL ? remote_session_find(id) : NULL;
+        if (rs != NULL && rs->client == c && rs->token == token) {
+            struct session_msg msg = {0};
+            session_msg_begin(&msg, SESSION_MSG_STATUS);
+            session_msg_u64(&msg, id);
+            session_msg_u64(&msg, token);
+            session_msg_str(&msg, report);
+            remote_send(rs->remote, &msg);
+            session_msg_free(&msg);
+        }
+        free(report);
+        return true;
+    }
+
     case SESSION_MSG_KILL: {
         uint64_t id = session_read_u64(r);
         uint64_t token = session_read_u64(r);
@@ -3597,6 +4815,10 @@ handle_message(struct client *c, uint32_t type, struct session_reader *r)
                     session_kill(it->item);
             }
 
+            /* Those that were kept, and aren't running: not kept any longer */
+            while (tll_length(footd.dormant) > 0)
+                dormant_forget(tll_front(footd.dormant));
+
             /* On other machines, only those of windows here (not all there) */
             tll_foreach(footd.remote_sessions, it) {
                 struct remote_session *rs = it->item;
@@ -3608,13 +4830,23 @@ handle_message(struct client *c, uint32_t type, struct session_reader *r)
             return true;
         }
 
+        struct dormant *kept = token == 0 ? dormant_find(id) : NULL;
+        if (kept != NULL) {
+            dormant_forget(kept);
+            return true;
+        }
+
         struct remote_session *rs = remote_session_find(id);
         if (rs != NULL) {
             if (token == 0 ? rs->client == NULL
                            : rs->last_client == c && rs->last_token == token)
             {
-                /* Once it's ended there, or its window's socket is closed */
-                remote_kill(rs, token);
+                /*
+                 * Once it's ended there, or its window's socket is closed.
+                 * When no channel is open (e.g. after a bridge reconnect),
+                 * the remote footd has no last_client for us, so pass 0.
+                 */
+                remote_kill(rs, rs->channel == 0 ? 0 : token);
                 rs->killed = true;
                 if (rs->channel == 0)
                     remote_session_free(rs);
@@ -3645,6 +4877,8 @@ handle_message(struct client *c, uint32_t type, struct session_reader *r)
         free(footd.layout);
         footd.layout = len > 0 ? xmemdup(layout, len) : NULL;
         footd.layout_len = len;
+        if (kept_any())
+            kept_changed();
         return true;
     }
 
@@ -3797,6 +5031,8 @@ client_free(struct client *c)
             it->item->uninstalling = NULL;
     }
     asks_withdraw(NULL, c);
+    commands_cancel(c, NULL, NULL);
+    commands_unanswered(c);
 
     /* What it asked about ports isn't answered (a probe's answer is ignored, then) */
     tll_foreach(footd.forward_requests, it) {
@@ -3806,6 +5042,14 @@ client_free(struct client *c)
     tll_foreach(footd.ports_requests, it) {
         if (it->item.client == c)
             tll_remove(footd.ports_requests, it);
+    }
+
+    /* (A file it was sending isn't kept there) */
+    tll_foreach(footd.upload_requests, it) {
+        if (it->item.client == c) {
+            send_upload(it->item.remote, it->item.sent, NULL, NULL, 0, 2);
+            tll_remove(footd.upload_requests, it);
+        }
     }
 
     tll_foreach(footd.clients, it) {
@@ -4006,6 +5250,41 @@ print_usage(const char *prog)
         prog);
 }
 
+/*
+ * footd as `foot`, called for anything but foot @: that's for a foot
+ * that's installed here, the next one in PATH (see
+ * session_environment()); or else, there's none
+ */
+static int
+foot_stand_in(char *const *argv)
+{
+    char *own = footd_own_path();
+    const char *path = getenv("PATH");
+    char *dirs = xstrdup(path != NULL ? path : "");
+
+    char *rest = dirs;
+    for (const char *dir = strsep(&rest, ":"); dir != NULL; dir = strsep(&rest, ":")) {
+        if (dir[0] != '/')
+            continue;
+
+        char *candidate = xasprintf("%s/foot", dir);
+        char *real = realpath(candidate, NULL);
+        if (real != NULL && (own == NULL || strcmp(real, own) != 0) &&
+            access(candidate, X_OK) == 0)
+        {
+            execv(candidate, argv);
+        }
+        free(real);
+        free(candidate);
+    }
+
+    free(dirs);
+    free(own);
+    fprintf(stderr, "foot: this is footd, for foot's windows on other machines: "
+                    "there's foot @ COMMAND here (foot @ --help)\n");
+    return EXIT_FAILURE;
+}
+
 int
 main(int argc, char *const *argv)
 {
@@ -4020,6 +5299,23 @@ main(int argc, char *const *argv)
         {"help",          no_argument,       NULL, 'h'},
         {NULL,            no_argument,       NULL, 0},
     };
+
+    /*
+     * foot @ COMMAND, for a session's programs: where there's no foot
+     * (another machine), footd is `foot` for them (see
+     * session_environment()), and asks the one whose window it is
+     */
+    const char *name = strrchr(argv[0], '/');
+    name = name != NULL ? name + 1 : argv[0];
+    if (strcmp(name, "foot-open") == 0) {
+        /* $BROWSER (see session_environment()): never dispatch arbitrary `@` commands */
+        char *const open[] = {"open", argc >= 2 ? argv[1] : NULL, NULL};
+        return control_client_via_footd(argc >= 2 ? 2 : 1, open);
+    }
+    if (argc >= 2 && strcmp(argv[1], "@") == 0)
+        return control_client_via_footd(argc - 2, argv + 2);
+    if (strcmp(name, "foot") == 0)
+        return foot_stand_in(argv);
 
     /* ssh's SSH_ASKPASS (see spawn_ssh()): footd PROMPT */
     const char *askpass = getenv("FOOTD_ASKPASS");
@@ -4159,6 +5455,12 @@ main(int argc, char *const *argv)
         goto out;
     }
 
+    headless_on_exit(&session_exited);
+    headless_on_notification(&session_notification);
+    stand_in_create();
+    state_read();
+    kept_read();
+
     LOG_INFO("footd %s: listening on %s", FOOT_VERSION, path);
 
     for (;;) {
@@ -4181,28 +5483,55 @@ main(int argc, char *const *argv)
     }
 
 out:
-    if (footd.fdm != NULL) {
-        fdm_del(footd.fdm, listen_fd);
-        fdm_signal_del(footd.fdm, SIGTERM);
-        fdm_signal_del(footd.fdm, SIGINT);
-    } else
-        close(listen_fd);
-    footd.listen_fd = -1;
+    /*
+     * Serialize shutdown state writes against a new footd starting
+     * (idle_exit() already holds the lock and released running_lock).
+     */
+    {
+        int shutdown_lock = -1;
+        if (footd.running_lock >= 0 && footd.lock_path != NULL) {
+            shutdown_lock = open(footd.lock_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+            if (shutdown_lock >= 0 && flock(shutdown_lock, LOCK_EX) < 0) {
+                close(shutdown_lock);
+                shutdown_lock = -1;
+            }
+        }
 
-    /* Connections are refused now: foot starts another footd (see connect_footd()) */
-    release_running_lock();
+        if (footd.fdm != NULL) {
+            fdm_del(footd.fdm, listen_fd);
+            fdm_signal_del(footd.fdm, SIGTERM);
+            fdm_signal_del(footd.fdm, SIGINT);
+        } else
+            close(listen_fd);
+        footd.listen_fd = -1;
 
-    /* The sessions' programs get a SIGHUP, as the PTYs are closed */
-    tll_foreach(footd.sessions, it) {
-        session_free(it->item);
-        tll_remove(footd.sessions, it);
+        /* Told to quit (the Mac restarts): what the sessions show is kept for the next footd */
+        if (footd.quit && footd.fdm != NULL)
+            state_save();
+
+        /* The sessions' programs get a SIGHUP, as the PTYs are closed */
+        tll_foreach(footd.sessions, it) {
+            session_free(it->item);
+            tll_remove(footd.sessions, it);
+        }
+        tll_foreach(footd.clients, it)
+            client_free(it->item);
+        tll_foreach(footd.draining, it)
+            drain_done(it->item);
+
+        /* Those on other machines run on, there: the next footd finds them again */
+        if (footd.kept_dirty)
+            kept_write();
+
+        /* Connections are refused and state is on disk: foot may start another footd now */
+        release_running_lock();
+        if (shutdown_lock >= 0)
+            close(shutdown_lock);
     }
-    tll_foreach(footd.clients, it)
-        client_free(it->item);
-    tll_foreach(footd.draining, it)
-        drain_done(it->item);
-
-    /* Those on other machines run on, there */
+    footd.leaving = true;
+    if (footd.kept_timer >= 0 && footd.fdm != NULL)
+        fdm_del(footd.fdm, footd.kept_timer);
+    footd.kept_timer = -1;
     tll_foreach(footd.remote_sessions, it)
         remote_session_free(it->item);
     remotes_hang_up();
@@ -4212,6 +5541,16 @@ out:
     reaper_destroy(footd.reaper);
     fdm_destroy(footd.fdm);
 
+    /* (Their files stay: they're the next footd's) */
+    tll_foreach(footd.dormant, it) {
+        free(it->item->cwd);
+        free(it->item->title);
+        free(it->item);
+        tll_remove(footd.dormant, it);
+    }
+
+    tll_free(footd.commands);
+    free(footd.stand_in);
     free(footd.layout);
     session_msg_free(&footd.remotes_told);
     free(footd.lock_path);

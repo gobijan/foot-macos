@@ -42,6 +42,14 @@ static NSString *action_path;
 /* The menu that would have popped up last */
 static NSMenu *shown_menu;
 
+/* A drag's information, as far as a pane asks it: what's dragged */
+@interface SmokeDrop : NSObject
+@property NSPasteboard *draggingPasteboard;
+@end
+
+@implementation SmokeDrop
+@end
+
 /* (At once: the test may read the file at any time) */
 static void
 write_json(NSString *name, id object)
@@ -218,10 +226,12 @@ drag_selection(NSView *view)
     [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
 }
 
+/* 'open': View > Command Palette first; else it's open (e.g. to choose a command for a shortcut) */
 static void
-palette(NSString *text)
+palette(NSString *text, BOOL open)
 {
-    [NSApp tryToPerform:NSSelectorFromString(@"showCommandPalette:") with:nil];
+    if (open)
+        [NSApp tryToPerform:NSSelectorFromString(@"showCommandPalette:") with:nil];
 
     for (NSWindow *window in NSApp.windows) {
         if (![NSStringFromClass([window class]) isEqualToString:@"FootPalettePanel"])
@@ -243,6 +253,65 @@ palette(NSString *text)
     }
 
     fprintf(stderr, "smoke-driver: no command palette\n");
+}
+
+/*
+ * A key is pressed, e.g. "cmd+shift+y", "delete", "escape": an event of
+ * this application's only (nothing is posted to the system). The key is
+ * the one that types the character in the keyboard layout there is.
+ * It goes to 'pane' (nil: to the menus only, as without a window), as
+ * AppKit would send it if its window were the key window (with nobody
+ * at the Mac, none is); while a new shortcut is asked for, to the
+ * application.
+ */
+static void
+press(NSString *keys, NSView *pane)
+{
+    NSArray<NSString *> *parts = [keys componentsSeparatedByString:@"+"];
+    NSString *name = parts.lastObject;
+
+    CGEventFlags flags = 0;
+    for (NSUInteger i = 0; i + 1 < parts.count; i++) {
+        flags |= [parts[i] isEqualToString:@"cmd"] ? kCGEventFlagMaskCommand
+            : [parts[i] isEqualToString:@"shift"] ? kCGEventFlagMaskShift
+            : [parts[i] isEqualToString:@"ctrl"] ? kCGEventFlagMaskControl
+            : [parts[i] isEqualToString:@"option"] ? kCGEventFlagMaskAlternate : 0;
+    }
+
+    int keycode = [name isEqualToString:@"delete"] ? 51
+        : [name isEqualToString:@"escape"] ? 53
+        : [name isEqualToString:@"return"] ? 36 : -1;
+
+    for (int code = 0; keycode < 0 && code < 128; code++) {
+        CGEventRef probe = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)code, true);
+        NSEvent *event = probe != NULL ? [NSEvent eventWithCGEvent:probe] : nil;
+        if ([[event charactersByApplyingModifiers:0] isEqualToString:name])
+            keycode = code;
+        if (probe != NULL)
+            CFRelease(probe);
+    }
+
+    if (keycode < 0) {
+        fprintf(stderr, "smoke-driver: press %s: no such key\n", keys.UTF8String);
+        return;
+    }
+
+    CGEventRef down = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)keycode, true);
+    CGEventSetFlags(down, flags);
+    NSEvent *event = [NSEvent eventWithCGEvent:down];
+    CFRelease(down);
+
+    for (NSWindow *window in NSApp.windows) {
+        if (window.isVisible &&
+            [NSStringFromClass([window class]) isEqualToString:@"FootShortcutPanel"])
+        {
+            [NSApp postEvent:event atStart:NO];
+            return;
+        }
+    }
+
+    if (![pane performKeyEquivalent:event] && ![NSApp.mainMenu performKeyEquivalent:event])
+        fprintf(stderr, "smoke-driver: press %s: nobody's key\n", keys.UTF8String);
 }
 
 static void
@@ -287,19 +356,89 @@ poll_action(void)
             for (NSView *view in window.contentView.subviews)
                 panes += [NSStringFromClass([view class]) isEqualToString:@"FootView"];
 
+            /* The tabs, and what each one's label says (its shortcut, and its status before it) */
             NSMutableArray *order = [NSMutableArray array];
-            for (NSWindow *tab in window.tabbedWindows ?: @[window])
+            NSMutableArray *labels = [NSMutableArray array];
+            for (NSWindow *tab in window.tabbedWindows ?: @[window]) {
                 [order addObject:@(tab.windowNumber)];
+
+                NSView *label = tab.tab.accessoryView;
+                [labels addObject:[label isKindOfClass:[NSTextField class]]
+                    ? ((NSTextField *)label).stringValue : @""];
+            }
 
             [windows addObject:@{
                 @"tabs": @(MAX(window.tabbedWindows.count, 1)),
                 @"panes": @(panes),
                 @"order": order,
+                @"labels": labels,
                 @"selected": @((window.tabGroup.selectedWindow ?: window).windowNumber),
+                @"badge": NSApp.dockTile.badgeLabel ?: @"",
             }];
         }
 
         write_json(@"windows", windows);
+        return;
+    }
+
+    /*
+     * The selected tab's window is the key window, as far as foot is told:
+     * what AppKit says when it is. (For a test that runs while nobody is at
+     * the Mac: with the screen locked, no window becomes key.)
+     */
+    if ([action isEqualToString:@"key"]) {
+        for (NSWindow *window in NSApp.windows) {
+            if (window != splits.window &&
+                [NSStringFromClass([window.contentView class]) isEqualToString:@"FootSplitView"])
+            {
+                [NSNotificationCenter.defaultCenter
+                    postNotificationName:NSWindowDidResignKeyNotification object:window];
+            }
+        }
+        [NSNotificationCenter.defaultCenter
+            postNotificationName:NSWindowDidBecomeKeyNotification object:splits.window];
+        return;
+    }
+
+    /*
+     * "drop WINDOW PATH...": files (one in a line) are dropped on the first
+     * pane of the window with that number; "PNG": a picture that isn't a
+     * file instead (a few bytes that say they're one)
+     */
+    if ([action hasPrefix:@"drop "]) {
+        NSArray<NSString *> *lines = [[action substringFromIndex:5]
+            componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet];
+        NSArray<NSString *> *first = [lines[0] componentsSeparatedByString:@" "];
+        const NSInteger number = first[0].integerValue;
+
+        NSPasteboard *pasteboard = [NSPasteboard pasteboardWithUniqueName];
+        [pasteboard clearContents];
+        if (first.count > 1 && [first[1] isEqualToString:@"PNG"]) {
+            static const char png[] = "\x89PNG, for a test";
+            [pasteboard setData:[NSData dataWithBytes:png length:sizeof(png) - 1]
+                        forType:NSPasteboardTypePNG];
+        } else {
+            NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+            NSString *path = [lines[0] substringFromIndex:first[0].length + 1];
+            [urls addObject:[NSURL fileURLWithPath:path]];
+            for (NSUInteger i = 1; i < lines.count; i++)
+                [urls addObject:[NSURL fileURLWithPath:lines[i]]];
+            [pasteboard writeObjects:urls];
+        }
+
+        SmokeDrop *drop = [[SmokeDrop alloc] init];
+        drop.draggingPasteboard = pasteboard;
+        for (NSWindow *window in NSApp.windows) {
+            if (window.windowNumber != number)
+                continue;
+            for (NSView *view in window.contentView.subviews) {
+                if ([NSStringFromClass([view class]) isEqualToString:@"FootView"]) {
+                    [(id<NSDraggingDestination>)view performDragOperation:(id<NSDraggingInfo>)drop];
+                    break;
+                }
+            }
+        }
+        [pasteboard releaseGlobally];
         return;
     }
 
@@ -348,7 +487,26 @@ poll_action(void)
     }
 
     if ([action hasPrefix:@"palette "]) {
-        palette([action substringFromIndex:8]);
+        palette([action substringFromIndex:8], YES);
+        return;
+    }
+
+    if ([action hasPrefix:@"paletteType "]) {
+        palette([action substringFromIndex:12], NO);
+        return;
+    }
+
+    const BOOL in_menus = [action hasPrefix:@"pressInMenus "];
+    if (in_menus || [action hasPrefix:@"press "]) {
+        NSView *pane = nil;
+        for (NSView *view in splits.subviews) {
+            if (!in_menus && pane == nil &&
+                [NSStringFromClass([view class]) isEqualToString:@"FootView"])
+            {
+                pane = view;
+            }
+        }
+        press([action substringFromIndex:in_menus ? 13 : 6], pane);
         return;
     }
 

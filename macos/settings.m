@@ -191,6 +191,32 @@ show_error(NSString *message, NSError *error)
                     atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(at, added.count)]];
 }
 
+- (void)remove:(NSString *)key in:(NSString *)section
+{
+    BOOL inside = [section isEqualToString:@"main"];
+
+    for (NSUInteger i = [self top]; i < self.lines.count; i++) {
+        NSString *line = trim(self.lines[i]);
+
+        if ([line hasPrefix:@"["]) {
+            const NSRange close = [line rangeOfString:@"]"];
+            inside = close.location != NSNotFound &&
+                [[line substringWithRange:NSMakeRange(1, close.location - 1)]
+                    isEqualToString:section];
+            continue;
+        }
+
+        const NSRange eq = [line rangeOfString:@"="];
+        if (!inside || [line hasPrefix:@"#"] || eq.location == NSNotFound ||
+            ![trim([line substringToIndex:eq.location]) isEqualToString:key])
+        {
+            continue;
+        }
+
+        [self.lines removeObjectAtIndex:i--];
+    }
+}
+
 - (BOOL)save
 {
     /* The last line ends too */
@@ -605,13 +631,14 @@ submenu(NSMenu *menu, NSString *title)
         [menu addItemWithTitle:@"foot.ini Couldn't Be Loaded" action:nil keyEquivalent:@""];
 
     config_free(&conf);
+    shortcuts_menu_filled(menu);
 }
 
-/* There are none; don't re-build the menu on every key press */
+/* Only those foot.ini gave one ([macos-shortcuts]); the menu isn't re-built on every key press */
 - (BOOL)menuHasKeyEquivalent:(NSMenu *)menu forEvent:(NSEvent *)event
                       target:(id *)target action:(SEL *)action
 {
-    return NO;
+    return shortcuts_menu_key(menu, event, target, action);
 }
 
 @end

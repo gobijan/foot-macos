@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 
 #include <tllist.h>
 
@@ -19,9 +20,13 @@
 #include "log.h"
 #include "control.h"
 #include "fdm.h"
+#include "ports.h"
+#include "selection.h"
 #include "session.h"
 #include "session-protocol.h"
+#include "status.h"
 #include "terminal.h"
+#include "url-mode.h"
 #include "util.h"
 #include "xmalloc.h"
 #import "split-view.h"
@@ -42,11 +47,29 @@
  * commands and run are the menus' items, as the command palette has
  * them (palette.m), for that terminal: what can be chosen there can be
  * run from a script.
+ *
+ * wait (and launch --wait) is answered later: once the terminal's
+ * program has exited, with its exit status (waiters). That's known
+ * when all its output is there too: get-text has it, if the terminal
+ * stays (--hold).
+ *
+ * events isn't answered at all: its client is told what happens in the
+ * terminals, a line of JSON each (CONTROL_MSG_OUTPUT), until it's gone
+ * (watchers).
  */
 
 struct client {
     struct session_conn conn;
     pid_t pid;      /* foot @'s (0: not known) */
+
+    /*
+     * Not on the socket: asked through footd, by a program in a session
+     * (control_session_command()), and answered that way
+     */
+    bool via_footd;
+    bool cancelled;     /* Cancelled before the queued client_serve() ran */
+    uint64_t request;   /* footd's number for it */
+    uint64_t session;   /* The session it's called in */
 };
 
 static struct {
@@ -58,13 +81,62 @@ static struct {
 
     /* The terminal the command that's run was called in, if any */
     struct terminal *caller;
+
+    /*
+     * Called on another machine (through footd): for the terminals of
+     * that machine only (in_scope()), and what's the Mac's own isn't
+     * for it (the menus)
+     */
+    bool scoped;
+
+    /* The command's client, and whether it's answered later (a waiter) */
+    struct client *client;
+    bool waits;
 } control = {.listen_fd = -1};
+
+/*
+ * A client that's answered once a terminal's program has exited. Its
+ * terminal may be gone before the status is known: a session's is
+ * footd's to say (control_session_ended()), around when its window's
+ * socket is closed.
+ */
+struct waiter {
+    struct client *client;
+    uint32_t id;        /* The terminal's; 0: it's gone */
+    uint64_t session;   /* Then: its session's, which footd says the status of */
+    uint32_t printed;   /* launch --wait: the ID, as its output (0: none) */
+};
+
+static tll(struct waiter) waiters;
+
+/* A client that's told what happens in the terminals (events) */
+struct watcher {
+    struct client *client;
+    uint32_t *ids;      /* In these only (NULL: in all of them) */
+    size_t count;
+    char *host;         /* Called on another machine: in that one's only (NULL: in all) */
+    bool writing;
+};
+
+static tll(struct watcher) watchers;
+
+/* via_footd requests queued onto the run loop, not yet in client_serve() */
+static tll(struct client *) pending_commands;
+
+/* Chunk size for large replies, well below SESSION_MAX_PAYLOAD (16 MiB) */
+#define REPLY_CHUNK (1024 * 1024)
+
+/* One that doesn't read what it's told isn't told for ever */
+#define WATCHER_MAX_OUTPUT (4 * 1024 * 1024)
 
 struct reply {
     int status;
     NSData *output;
     NSString *error;
 };
+
+static void waiter_add(struct terminal *term, uint32_t printed);
+static void event(struct terminal *term, NSString *name, NSDictionary *more);
 
 static struct reply
 failed(NSString *error)
@@ -95,6 +167,22 @@ assign_ids(void)
         if (win != NULL && win->control_id == 0)
             win->control_id = ++control.last_id;
     }
+}
+
+/* The machine it runs on ("": this one) */
+static const char *
+host_of(const struct terminal *term)
+{
+    const char *host = term->session != NULL ? session_link_host(term->session) : NULL;
+    return host != NULL ? host : "";
+}
+
+/* Whether the command that's run may know of it: see control.scoped */
+static bool
+in_scope(const struct terminal *term)
+{
+    return !control.scoped ||
+        (control.caller != NULL && strcmp(host_of(term), host_of(control.caller)) == 0);
 }
 
 static struct terminal *
@@ -242,6 +330,34 @@ program_of(const struct terminal *term)
     return @"";
 }
 
+/*
+ * What the terminal's programs say about themselves (status.h), for ls
+ * and events: the most urgent of it; nil: nothing
+ */
+static NSDictionary *
+status_of(const struct terminal *term)
+{
+    struct status_record status;
+    if (!status_get(term, &status))
+        return nil;
+
+    NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+    entry[@"state"] = @(status_state_name(status.state));
+    if (status.kind != STATUS_KIND_NONE)
+        entry[@"kind"] = @(status_kind_name(status.kind));
+    if (status.progress >= 0)
+        entry[@"progress"] = @(status.progress);
+    if (status.id[0] != '\0')
+        entry[@"task"] = string(status.id);
+    if (status.app != NULL)
+        entry[@"app"] = string(status.app);
+    if (status.title != NULL)
+        entry[@"label"] = string(status.title);
+    if (status.msg != NULL)
+        entry[@"message"] = string(status.msg);
+    return entry;
+}
+
 /* --match's FIELD:REGEX; the regular expression is searched for in the field */
 static bool
 matches(const struct terminal *term, NSString *field, NSRegularExpression *regex)
@@ -257,7 +373,10 @@ matches(const struct terminal *term, NSString *field, NSRegularExpression *regex
         value = string(term->cwd);
     else if ([field isEqualToString:@"program"])
         value = program_of(term);
-    else {
+    else if ([field isEqualToString:@"status"]) {
+        NSDictionary *status = status_of(term);
+        value = status != nil ? status[@"state"] : @"";
+    } else {
         const char *host = term->session != NULL ? session_link_host(term->session) : NULL;
         value = string(host);
     }
@@ -283,6 +402,9 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
     NSMutableArray<NSValue *> *terms = [NSMutableArray array];
 
     for (NSUInteger i = 0; i < args.count; i++) {
+        if ([args[i] isEqualToString:@"--"])
+            break;
+
         const bool self = [args[i] isEqualToString:@"--self"];
         if (self || [args[i] isEqualToString:@"--focused"]) {
             [args removeObjectAtIndex:i];
@@ -292,6 +414,10 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
                 *error = self
                     ? @"--self: not called in a terminal of foot's (on this Mac)"
                     : @"there is no terminal";
+                return nil;
+            }
+            if (!in_scope(term)) {
+                *error = @"--focused: the focused terminal isn't one of this machine's";
                 return nil;
             }
             return @[[NSValue valueWithPointer:term]];
@@ -316,7 +442,7 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
 
         if ([option isEqualToString:@"--id"]) {
             struct terminal *term = terminal_with_id(parse_id(value));
-            if (term == NULL) {
+            if (term == NULL || !in_scope(term)) {
                 *error = [NSString stringWithFormat:
                     @"%@: no terminal with this ID (see foot @ ls)", value];
                 return nil;
@@ -326,9 +452,10 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
 
         const NSRange colon = [value rangeOfString:@":"];
         NSString *field = colon.location != NSNotFound ? [value substringToIndex:colon.location] : @"";
-        if (![@[@"id", @"title", @"cwd", @"program", @"host"] containsObject:field]) {
+        if (![@[@"id", @"title", @"cwd", @"program", @"host", @"status"] containsObject:field]) {
             *error = [NSString stringWithFormat:
-                @"--match %@: it's FIELD:REGEX, with id, title, cwd, program or host", value];
+                @"--match %@: it's FIELD:REGEX, with id, title, cwd, program, host or status",
+                value];
             return nil;
         }
 
@@ -342,7 +469,7 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
 
         tll_foreach(control.wayl->terms, it) {
             if (it->item->window != NULL && !it->item->shutdown.in_progress &&
-                matches(it->item, field, regex))
+                in_scope(it->item) && matches(it->item, field, regex))
             {
                 [terms addObject:[NSValue valueWithPointer:it->item]];
             }
@@ -392,7 +519,7 @@ ls(NSMutableArray<NSString *> *args)
     tll_foreach(control.wayl->terms, it) {
         const struct terminal *term = it->item;
         const struct wl_window *win = term->window;
-        if (win == NULL || term->shutdown.in_progress)
+        if (win == NULL || term->shutdown.in_progress || !in_scope(term))
             continue;
         if (only != nil && ![only containsObject:[NSValue valueWithPointer:term]])
             continue;
@@ -409,6 +536,17 @@ ls(NSMutableArray<NSString *> *args)
         entry[@"rows"] = @(term->rows);
         if (win->quake)
             entry[@"quake"] = @YES;
+
+        /* What ran in it has exited (--hold: it's still there) */
+        if (win->exited) {
+            entry[@"exited"] = @YES;
+            entry[@"exit_status"] = @(win->exit_code);
+        }
+
+        /* What its programs say about themselves, if they do */
+        NSDictionary *status = status_of(term);
+        if (status != nil)
+            entry[@"status"] = status;
 
         /* A session (footd's): where it runs, if on another machine */
         if (term->session != NULL) {
@@ -431,6 +569,35 @@ ls(NSMutableArray<NSString *> *args)
     return succeeded(json);
 }
 
+/* send-key KEY...: each, in all that match, as if it was pressed there */
+static struct reply
+send_keys(NSMutableArray<NSString *> *args)
+{
+    NSString *error;
+    NSArray<NSValue *> *terms = targets(args, &error);
+    if (terms == nil)
+        return failed(error);
+    if (args.count == 0)
+        return failed(@"send-key: which key? E.g. enter, ctrl+c, shift+tab, up, f5");
+
+    /* All of them, or none */
+    for (NSString *key in args) {
+        if (!send_key_valid(key.UTF8String)) {
+            return failed([NSString stringWithFormat:
+                @"send-key: %@: not a key. Modifiers (ctrl, shift, alt, super) and a "
+                @"character, or enter, tab, escape, backspace, delete, insert, space, up, "
+                @"down, left, right, home, end, page_up, page_down, f1 to f24", key]);
+        }
+    }
+
+    bool ok = true;
+    for (NSValue *term in terms) {
+        for (NSString *key in args)
+            ok = send_key(term.pointerValue, key.UTF8String) && ok;
+    }
+    return ok ? succeeded(nil) : failed(@"send-key: the terminal didn't take it");
+}
+
 static struct reply
 send_text(NSMutableArray<NSString *> *args, NSData *data)
 {
@@ -439,12 +606,36 @@ send_text(NSMutableArray<NSString *> *args, NSData *data)
     NSArray<NSValue *> *terms = targets(args, &error);
     if (terms == nil)
         return failed(error);
+
+    /*
+     * --paste: as from the clipboard. A program that asked to be told
+     * (bracketed paste: shells, editors, agents) gets it as one piece of
+     * text, with its lines, not as keys: nothing in it is a Return
+     */
+    const bool paste = [args containsObject:@"--paste"];
+    [args removeObject:@"--paste"];
     if (args.count > 0)
         return failed([NSString stringWithFormat:@"send-text: %@: unknown option", args[0]]);
 
     bool ok = true;
-    for (NSValue *term in terms)
-        ok = (data.length == 0 || term_to_slave(term.pointerValue, data.bytes, data.length)) && ok;
+    for (NSValue *value in terms) {
+        struct terminal *term = value.pointerValue;
+        if (data.length == 0)
+            continue;
+
+        if (!paste)
+            ok = term_to_slave(term, data.bytes, data.length) && ok;
+        else if (term->is_sending_paste_data)
+            ok = false;
+        else {
+            /* (Its copy: it's the paste's to free) */
+            char *text = xmalloc(data.length);
+            memcpy(text, data.bytes, data.length);
+            selection_drop(tll_length(control.wayl->seats) > 0
+                               ? &tll_front(control.wayl->seats) : NULL,
+                           term, text, data.length, DATA_OFFER_MIME_TEXT_UTF8);
+        }
+    }
     return ok ? succeeded(nil) : failed(@"send-text: the terminal didn't take it");
 }
 
@@ -476,6 +667,50 @@ get_text(NSMutableArray<NSString *> *args)
 }
 
 /* View > Change Title's; none: the programs' title again */
+/*
+ * open URL: in the browser, as a click on it in the terminal would. A
+ * web page only (programs here have open(1) for all else; ones on other
+ * machines get nothing else opened here). One of another machine's own
+ * (http://localhost:3000) is opened once its port is open here.
+ */
+static struct reply
+open_url(NSMutableArray<NSString *> *args)
+{
+    struct terminal *term;
+    NSString *error;
+    if (!target(args, &term, &error))
+        return failed(error);
+    if (args.count != 1)
+        return failed(@"open: it's one URL");
+
+    NSString *raw = args[0];
+    if ([raw rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location != NSNotFound ||
+        [raw rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound)
+    {
+        return failed([NSString stringWithFormat:
+            @"open: %@: not a web page's address (http, https)", raw]);
+    }
+
+    NSURL *url = [NSURL URLWithString:raw];
+    NSString *scheme = url.scheme.lowercaseString;
+    if (url == nil || url.host.length == 0 ||
+        !([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]))
+    {
+        return failed([NSString stringWithFormat:
+            @"open: %@: not a web page's address (http, https)", raw]);
+    }
+
+    /* (With [url]'s launch, as urls_launch(): ports_open_url() is for that one only) */
+    const struct config_spawn_template *launch = term->url.launch;
+    term->url.launch = &term->conf->url.launch;
+    const bool there = ports_open_url(term, args[0].UTF8String);
+    term->url.launch = launch;
+
+    if (there || urls_launch(term, args[0].UTF8String))
+        return succeeded(nil);
+    return failed(@"open: failed to open it");
+}
+
 static struct reply
 set_title(NSMutableArray<NSString *> *args)
 {
@@ -484,9 +719,80 @@ set_title(NSMutableArray<NSString *> *args)
     if (terms == nil)
         return failed(error);
 
+    if (args.count > 0 && [args[0] isEqualToString:@"--"])
+        [args removeObjectAtIndex:0];
+
     for (NSValue *term in terms) {
         window_set_fixed_title(((struct terminal *)term.pointerValue)->window,
                                [args componentsJoinedByString:@" "].UTF8String);
+    }
+    return succeeded(nil);
+}
+
+/*
+ * status STATE [--progress=N] [--kind=KIND] [TEXT...]: how the
+ * terminal's program is doing, as if it had said so itself (an OSC 7501
+ * report; status.h). For a program that has no terminal to write to:
+ * an agent's commands. A session's terminal in footd is told too.
+ */
+static struct reply
+set_status(NSMutableArray<NSString *> *args)
+{
+    NSString *error;
+    NSArray<NSValue *> *terms = targets(args, &error);
+    if (terms == nil)
+        return failed(error);
+
+    NSString *state = args.count > 0 ? args[0] : @"";
+    if (![@[@"working", @"blocked", @"done", @"error", @"idle", @"clear"] containsObject:state]) {
+        return failed(@"status: it's status STATE [TEXT...], with working, blocked, done, "
+                      @"error, idle or clear");
+    }
+    [args removeObjectAtIndex:0];
+
+    NSMutableString *report = [NSMutableString stringWithFormat:@"state=%@", state];
+    while (args.count > 0 && [args[0] hasPrefix:@"--"]) {
+        NSString *option = args[0];
+        [args removeObjectAtIndex:0];
+        if ([option isEqualToString:@"--"])
+            break;
+
+        if ([option hasPrefix:@"--progress="]) {
+            NSScanner *scanner = [NSScanner scannerWithString:[option substringFromIndex:11]];
+            scanner.charactersToBeSkipped = nil;
+            NSInteger progress;
+            if (![scanner scanInteger:&progress] || !scanner.atEnd || progress < 0 || progress > 100) {
+                return failed([NSString stringWithFormat:
+                    @"status: %@: it's --progress=0 to 100", option]);
+            }
+            [report appendFormat:@":progress=%ld", (long)progress];
+        } else if ([option hasPrefix:@"--kind="]) {
+            NSString *kind = [option substringFromIndex:7];
+            if (![@[@"permission", @"question", @"auth"] containsObject:kind]) {
+                return failed([NSString stringWithFormat:
+                    @"status: %@: it's --kind=permission, question or auth", option]);
+            }
+            [report appendFormat:@":kind=%@", kind];
+        } else
+            return failed([NSString stringWithFormat:@"status: %@: unknown option", option]);
+    }
+
+    /* What, or why: a line of text */
+    NSString *text = [args componentsJoinedByString:@" "];
+    if (text.length > 0) {
+        NSData *bytes = [text dataUsingEncoding:NSUTF8StringEncoding];
+        if (bytes.length > 2048)
+            return failed(@"status: the text is too long (2048 bytes at most)");
+        if ([text rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound)
+            return failed(@"status: the text is one line");
+        [report appendFormat:@":msg=%@", [bytes base64EncodedStringWithOptions:0]];
+    }
+
+    for (NSValue *value in terms) {
+        struct terminal *term = value.pointerValue;
+        /* Tell footd first: on a focused terminal, wayl_program_status() sends SEEN */
+        session_link_status(term->session, report.UTF8String);
+        wayl_program_status(term, report.UTF8String);
     }
     return succeeded(nil);
 }
@@ -533,6 +839,7 @@ launch(NSMutableArray<NSString *> *args, NSData *data)
     enum split_dir dir = SPLIT_RIGHT;
     NSString *cwd = nil, *client_cwd = nil, *title = nil;
     bool hold = false;
+    bool wait = false;
     bool keep_focus = in_background();
 
     for (NSString *option in options) {
@@ -563,6 +870,8 @@ launch(NSMutableArray<NSString *> *args, NSData *data)
             hold = true;
         else if ([option isEqualToString:@"--keep-focus"])
             keep_focus = true;
+        else if ([option isEqualToString:@"--wait"])
+            wait = true;
         else
             return failed([NSString stringWithFormat:@"launch: %@: unknown option", option]);
     }
@@ -588,8 +897,10 @@ launch(NSMutableArray<NSString *> *args, NSData *data)
     for (size_t i = 0, n = 0; have_env && n < env_count; i += strlen(bytes + i) + 1)
         envp[n++] = bytes + i;
 
+    /* (Asked on another machine: it runs there, in the directory that's one there) */
     struct terminal *term = app_launch(
-        near, type, dir, cwd.length > 0 ? cwd.fileSystemRepresentation : NULL,
+        near, type, dir, control.scoped ? host_of(control.caller) : NULL,
+        cwd.length > 0 ? (control.scoped ? cwd.UTF8String : cwd.fileSystemRepresentation) : NULL,
         (int)argc, argv, have_env ? envp : NULL, hold, keep_focus);
 
     for (size_t i = 0; i < argc; i++)
@@ -606,8 +917,72 @@ launch(NSMutableArray<NSString *> *args, NSData *data)
         window_set_fixed_title(term->window, title.UTF8String);
 
     assign_ids();
+
+    /* --wait: answered once the command has exited, with its exit status */
+    if (wait) {
+        waiter_add(term, term->window->control_id);
+        return (struct reply){0};
+    }
+
     return succeeded([[NSString stringWithFormat:@"%u\n", term->window->control_id]
                       dataUsingEncoding:NSUTF8StringEncoding]);
+}
+
+/*
+ * wait: until the terminal's program has exited (not a command of its
+ * shell's: the shell). Its exit status is the command's, then.
+ */
+static struct reply
+wait_for(NSMutableArray<NSString *> *args)
+{
+    struct terminal *term;
+    NSString *error;
+    if (!target(args, &term, &error))
+        return failed(error);
+    if (args.count > 0)
+        return failed([NSString stringWithFormat:@"wait: %@: unknown option", args[0]]);
+
+    /* It would wait for the shell it's run from */
+    if (term == control.caller)
+        return failed(@"wait: this is the terminal it's called in (which one? --id, or --match)");
+
+    /* It has already (and is still there: --hold) */
+    if (term->window->exited && term->ptmx < 0)
+        return (struct reply){.status = term->window->exit_code};
+
+    waiter_add(term, 0);
+    return (struct reply){0};
+}
+
+/*
+ * events: what happens from now on, in all terminals; with --id, or
+ * --match, in those there are now
+ */
+static struct reply
+events(NSMutableArray<NSString *> *args)
+{
+    struct watcher w = {
+        .client = control.client,
+        .host = control.scoped ? xstrdup(host_of(control.caller)) : NULL,
+    };
+
+    if (args.count > 0) {
+        NSString *error;
+        NSArray<NSValue *> *only = targets(args, &error);
+        if (only == nil || args.count > 0) {
+            free(w.host);
+            return failed(only == nil ? error
+                : [NSString stringWithFormat:@"events: %@: unknown option", args[0]]);
+        }
+
+        w.ids = xcalloc(only.count, sizeof(w.ids[0]));
+        for (NSValue *term in only)
+            w.ids[w.count++] = ((struct terminal *)term.pointerValue)->window->control_id;
+    }
+
+    tll_push_back(watchers, w);
+    control.waits = true;
+    return (struct reply){0};
 }
 
 /*
@@ -630,7 +1005,7 @@ close_terminals(NSMutableArray<NSString *> *args)
         if (force)
             term_shutdown(term);
         else
-            window_close(term->window);
+            window_close(term->window, false);
     }
     return succeeded(nil);
 }
@@ -754,6 +1129,24 @@ execute(NSMutableArray<NSString *> *args, NSData *data)
         return launch(args, data);
     if ([command isEqualToString:@"close"])
         return close_terminals(args);
+    if ([command isEqualToString:@"send-key"])
+        return send_keys(args);
+    if ([command isEqualToString:@"open"])
+        return open_url(args);
+    if ([command isEqualToString:@"status"])
+        return set_status(args);
+    if ([command isEqualToString:@"wait"])
+        return wait_for(args);
+    if ([command isEqualToString:@"events"])
+        return events(args);
+    /* The menus are the Mac's own: not for programs on other machines */
+    if (control.scoped && ([command isEqualToString:@"commands"] ||
+                           [command isEqualToString:@"run"]))
+    {
+        return failed([NSString stringWithFormat:
+            @"%@: only on the Mac itself (foot's menus aren't for other machines)", command]);
+    }
+
     if ([command isEqualToString:@"commands"])
         return commands(args, false);
     if ([command isEqualToString:@"run"])
@@ -765,6 +1158,11 @@ execute(NSMutableArray<NSString *> *args, NSData *data)
 static void
 client_close(struct client *c)
 {
+    if (c->via_footd) {
+        free(c);
+        return;
+    }
+
     fdm_del_no_close(control.fdm, c->conn.fd);
     session_conn_close(&c->conn);
     free(c);
@@ -784,25 +1182,43 @@ fdm_reply(struct fdm *fdm, int fd, int events, void *data)
     return true;
 }
 
-/* The client's request ('args' nil: it wasn't one) is run, and answered; that's it */
+/* The client (which the FDM doesn't have) is answered; that's it */
 static void
-client_serve(struct client *c, NSMutableArray<NSString *> *args, NSData *data)
+client_answer(struct client *c, struct reply reply)
 {
-    bool sent;
+    const uint8_t *bytes = reply.output.bytes;
+    size_t len = reply.output.length;
 
-    @autoreleasepool {
-        /*
-         * (A command that asks runs others meanwhile: it has found its
-         * terminals by then)
-         */
-        control.caller = terminal_of(c->pid);
-        const struct reply reply = args != nil ? execute(args, data) : failed(@"not a request");
-        control.caller = NULL;
+    if (c->via_footd) {
+        const uint64_t req = c->request;
+        free(c);
 
+        while (len > REPLY_CHUNK) {
+            if (!sessions_command_answer(req, false, 0, bytes, REPLY_CHUNK, NULL))
+                return;
+            bytes += REPLY_CHUNK;
+            len -= REPLY_CHUNK;
+        }
+        sessions_command_answer(req, true, reply.status, bytes, len, reply.error.UTF8String);
+        return;
+    }
+
+    bool sent = true;
+    while (sent && len > REPLY_CHUNK) {
+        struct session_msg chunk = {0};
+        session_msg_begin(&chunk, CONTROL_MSG_OUTPUT);
+        session_msg_blob(&chunk, bytes, REPLY_CHUNK);
+        sent = session_conn_send(&c->conn, &chunk, -1);
+        session_msg_free(&chunk);
+        bytes += REPLY_CHUNK;
+        len -= REPLY_CHUNK;
+    }
+
+    if (sent) {
         struct session_msg msg = {0};
         session_msg_begin(&msg, CONTROL_MSG_REPLY);
         session_msg_i32(&msg, reply.status);
-        session_msg_blob(&msg, reply.output.bytes, reply.output.length);
+        session_msg_blob(&msg, bytes, len);
         session_msg_str(&msg, reply.error.UTF8String);
         sent = session_conn_send(&c->conn, &msg, -1);
         session_msg_free(&msg);
@@ -811,13 +1227,510 @@ client_serve(struct client *c, NSMutableArray<NSString *> *args, NSData *data)
     /*
      * What the socket's buffer didn't take (the scrollback may be more)
      * is written as the client reads it: foot doesn't wait for a client
-     * that doesn't. (The FDM has it no more: fdm_client())
+     * that doesn't.
      */
     if (!sent || !session_conn_has_output(&c->conn) ||
         !fdm_add(control.fdm, c->conn.fd, EPOLLOUT, &fdm_reply, c))
     {
         session_conn_close(&c->conn);
         free(c);
+    }
+}
+
+/*
+ * Waiters
+ */
+
+static void
+waiters_drop(const struct client *c)
+{
+    tll_foreach(waiters, it) {
+        if (it->item.client == c)
+            tll_remove(waiters, it);
+    }
+    tll_foreach(watchers, it) {
+        if (it->item.client == c) {
+            free(it->item.ids);
+            free(it->item.host);
+            tll_remove(watchers, it);
+        }
+    }
+}
+
+/* What a watcher wasn't sent yet is, as it reads */
+static void
+watcher_update(struct watcher *w)
+{
+    if (w->client->via_footd)
+        return;
+
+    const bool writing = session_conn_has_output(&w->client->conn);
+    if (writing == w->writing)
+        return;
+
+    w->writing = writing;
+    if (writing)
+        fdm_event_add(control.fdm, w->client->conn.fd, EPOLLOUT);
+    else
+        fdm_event_del(control.fdm, w->client->conn.fd, EPOLLOUT);
+}
+
+/*
+ * A client that waits, or watches, has nothing to say: it's gone (e.g.
+ * its --timeout; Ctrl+C). Or a watcher reads again.
+ */
+static bool
+fdm_waiter(struct fdm *fdm, int fd, int events, void *data)
+{
+    struct client *c = data;
+
+    if (!(events & (EPOLLIN | EPOLLHUP | EPOLLERR)) && session_conn_flush(&c->conn)) {
+        tll_foreach(watchers, it) {
+            if (it->item.client == c)
+                watcher_update(&it->item);
+        }
+        return true;
+    }
+
+    waiters_drop(c);
+    client_close(c);
+    return true;
+}
+
+/*
+ * Events: a line of JSON for each, with the terminal's ID and what it
+ * is ('more': what there's to say about it)
+ */
+static void
+event(struct terminal *term, NSString *name, NSDictionary *more)
+{
+    if (tll_length(watchers) == 0 || term == NULL || term->window == NULL)
+        return;
+
+    @autoreleasepool {
+        /* (None: it isn't there yet, for all that's known of it; opened says when) */
+        assign_ids();
+        const uint32_t id = term->window->control_id;
+        if (id == 0)
+            return;
+
+        NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithDictionary:
+            more != nil ? more : @{}];
+        entry[@"event"] = name;
+        entry[@"id"] = @(id);
+
+        NSMutableData *line = [[NSJSONSerialization
+            dataWithJSONObject:entry
+                       options:NSJSONWritingSortedKeys | NSJSONWritingWithoutEscapingSlashes
+                         error:NULL] mutableCopy];
+        [line appendBytes:"\n" length:1];
+
+        /*
+         * Collect via_footd request IDs first: sessions_command_answer()
+         * can synchronously disconnect() -> control_sessions_lost(),
+         * removing all via_footd watchers mid-iteration.
+         */
+        tll(uint64_t) footd_reqs = tll_init();
+
+        tll_foreach(watchers, it) {
+            struct watcher *w = &it->item;
+
+            bool meant = w->ids == NULL;
+            for (size_t i = 0; i < w->count && !meant; i++)
+                meant = w->ids[i] == id;
+            if (!meant || (w->host != NULL && strcmp(w->host, host_of(term)) != 0))
+                continue;
+
+            if (w->client->via_footd) {
+                tll_push_back(footd_reqs, w->client->request);
+                continue;
+            }
+
+            struct session_msg msg = {0};
+            session_msg_begin(&msg, CONTROL_MSG_OUTPUT);
+            session_msg_blob(&msg, line.bytes, line.length);
+            const bool sent = session_conn_send(&w->client->conn, &msg, -1) &&
+                              w->client->conn.out.len <= WATCHER_MAX_OUTPUT;
+            session_msg_free(&msg);
+
+            if (!sent) {
+                struct client *c = w->client;
+                free(w->ids);
+                free(w->host);
+                tll_remove(watchers, it);
+                client_close(c);
+                continue;
+            }
+            watcher_update(w);
+        }
+
+        tll_foreach(footd_reqs, it) {
+            const uint64_t req = it->item;
+            if (!sessions_command_answer(req, false, 0, line.bytes, line.length, NULL))
+                control_session_command_cancelled(req);
+        }
+        tll_free(footd_reqs);
+    }
+}
+
+void
+control_terminal_opened(struct terminal *term)
+{
+    event(term, @"opened", nil);
+}
+
+void
+control_title_changed(struct terminal *term)
+{
+    if (term->window == NULL)
+        return;
+
+    const struct wl_window *win = term->window;
+    event(term, @"title", @{
+        @"title": string(win->fixed_title != NULL ? win->fixed_title : term->window_title)});
+}
+
+void
+wayl_cwd_changed(struct terminal *term)
+{
+    event(term, @"cwd", @{@"cwd": string(term->cwd)});
+}
+
+void
+wayl_bell(struct terminal *term)
+{
+    event(term, @"bell", nil);
+}
+
+/* The shell's command: started ('status' NULL), or finished (";0"; not all shells tell) */
+void
+control_command(struct terminal *term, const char *status)
+{
+    if (status == NULL)
+        event(term, @"command-started", nil);
+    else if (status[0] == ';' && status[1] >= '0' && status[1] <= '9')
+        event(term, @"command-finished", @{@"exit_status": @(strtol(status + 1, NULL, 10))});
+    else
+        event(term, @"command-finished", nil);
+}
+
+/* (state "none": nothing any more) */
+void
+control_status(struct terminal *term)
+{
+    if (tll_length(watchers) == 0)
+        return;
+
+    NSDictionary *status = status_of(term);
+    event(term, @"status", status != nil ? status : @{@"state": @"none"});
+}
+
+void
+control_notification(struct terminal *term, const char *title, const char *body)
+{
+    event(term, @"notification", @{@"title": string(title), @"body": string(body)});
+}
+
+/* The command's client waits for the program of 'term' (its ID: 'printed', for launch) */
+static void
+waiter_add(struct terminal *term, uint32_t printed)
+{
+    const struct waiter w = {
+        .client = control.client,
+        .id = term->window->control_id,
+        .printed = printed,
+    };
+    tll_push_back(waiters, w);
+    control.waits = true;
+}
+
+static void
+waiter_answer(const struct waiter *w, bool known, int exit_code)
+{
+    if (!w->client->via_footd)
+        fdm_del_no_close(control.fdm, w->client->conn.fd);
+
+    @autoreleasepool {
+        const struct reply reply = {
+            .status = known ? exit_code : EXIT_FAILURE,
+            .output = w->printed == 0 ? nil
+                : [[NSString stringWithFormat:@"%u\n", w->printed]
+                      dataUsingEncoding:NSUTF8StringEncoding],
+            .error = known ? nil
+                : @"the terminal is gone, and with what its program exited isn't known",
+        };
+        client_answer(w->client, reply);
+    }
+}
+
+/* Its program has exited, and all its output is there: or it's gone */
+static void
+waiters_answer(const struct wl_window *win)
+{
+    tll(struct waiter) ready = tll_init();
+    tll_foreach(waiters, it) {
+        if (it->item.id != 0 && it->item.id == win->control_id) {
+            tll_push_back(ready, it->item);
+            tll_remove(waiters, it);
+        }
+    }
+    const int exit_code = win->exit_code;
+    tll_foreach(ready, it)
+        waiter_answer(&it->item, true, exit_code);
+    tll_free(ready);
+}
+
+static void
+terminal_exited(struct terminal *term, int exit_code)
+{
+    struct wl_window *win = term->window;
+    if (win == NULL || win->exited)
+        return;
+
+    win->exited = true;
+    win->exit_code = exit_code;
+    event(term, @"exited", @{@"exit_status": @(exit_code)});
+
+    /* (What it said it works on, or waits for: no longer) */
+    status_exited(term);
+
+    /* (Else: once its output is there, or it's closed) */
+    if (term->ptmx < 0)
+        waiters_answer(win);
+}
+
+void
+wayl_program_exited(struct terminal *term, int status)
+{
+    terminal_exited(term, WIFEXITED(status) ? WEXITSTATUS(status) :
+                          WIFSIGNALED(status) ? 128 + WTERMSIG(status) : EXIT_FAILURE);
+}
+
+void
+wayl_pty_closed(struct terminal *term)
+{
+    if (term->window != NULL && term->window->exited)
+        waiters_answer(term->window);
+}
+
+void
+control_session_ended(struct terminal *term, uint64_t id, int exit_code)
+{
+    if (term != NULL)
+        terminal_exited(term, exit_code);
+
+    /* Those whose terminal was closed first */
+    tll(struct waiter) ready = tll_init();
+    tll_foreach(waiters, it) {
+        if (it->item.id == 0 && it->item.session == id) {
+            tll_push_back(ready, it->item);
+            tll_remove(waiters, it);
+        }
+    }
+    tll_foreach(ready, it)
+        waiter_answer(&it->item, true, exit_code);
+    tll_free(ready);
+}
+
+void
+control_session_lost(uint64_t id)
+{
+    tll(struct waiter) ready = tll_init();
+    tll_foreach(waiters, it) {
+        if (it->item.id == 0 && it->item.session == id) {
+            tll_push_back(ready, it->item);
+            tll_remove(waiters, it);
+        }
+    }
+    tll_foreach(ready, it)
+        waiter_answer(&it->item, false, 0);
+    tll_free(ready);
+}
+
+void
+control_sessions_lost(void)
+{
+    tll_foreach(pending_commands, it)
+        it->item->cancelled = true;
+
+    tll(struct waiter) ready = tll_init();
+    tll_foreach(waiters, it) {
+        if (it->item.id == 0) {
+            tll_push_back(ready, it->item);
+            tll_remove(waiters, it);
+        }
+    }
+    tll_foreach(ready, it)
+        waiter_answer(&it->item, false, 0);
+    tll_free(ready);
+
+    /* Who asked through footd can't be answered any more */
+    for (;;) {
+        struct client *gone = NULL;
+        tll_foreach(waiters, it) {
+            if (it->item.client->via_footd)
+                gone = it->item.client;
+        }
+        tll_foreach(watchers, it) {
+            if (it->item.client->via_footd)
+                gone = it->item.client;
+        }
+        if (gone == NULL)
+            break;
+        waiters_drop(gone);
+        client_close(gone);
+    }
+}
+
+static void client_serve(struct client *c, NSMutableArray<NSString *> *args, NSData *data);
+
+void
+control_session_command(uint64_t request, uint64_t session, char *const *argv,
+                        const void *data, size_t len)
+{
+    if (control.listen_fd < 0) {
+        sessions_command_answer(request, true, EXIT_FAILURE, NULL, 0,
+                                "foot's remote control is off (macos-remote-control=no)");
+        return;
+    }
+
+    struct client *c = xcalloc(1, sizeof(*c));
+    c->conn.fd = -1;
+    c->via_footd = true;
+    c->request = request;
+    c->session = session;
+    tll_push_back(pending_commands, c);
+
+    @autoreleasepool {
+        NSMutableArray<NSString *> *args = [NSMutableArray array];
+        for (char *const *arg = argv; arg != NULL && *arg != NULL; arg++)
+            [args addObject:string(*arg)];
+        NSData *input = [NSData dataWithBytes:data length:len];
+
+        /* Not within the FDM, which called us: as fdm_client() */
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+            tll_foreach(pending_commands, it) {
+                if (it->item == c) {
+                    tll_remove(pending_commands, it);
+                    break;
+                }
+            }
+            if (c->cancelled || control.listen_fd < 0) {
+                free(c);
+                return;
+            }
+            client_serve(c, args, input);
+        });
+        CFRunLoopWakeUp(CFRunLoopGetMain());
+    }
+}
+
+void
+control_session_command_cancelled(uint64_t request)
+{
+    tll_foreach(pending_commands, it) {
+        if (it->item->request == request)
+            it->item->cancelled = true;
+    }
+
+    struct client *gone = NULL;
+    tll_foreach(waiters, it) {
+        if (it->item.client->via_footd && it->item.client->request == request)
+            gone = it->item.client;
+    }
+    tll_foreach(watchers, it) {
+        if (it->item.client->via_footd && it->item.client->request == request)
+            gone = it->item.client;
+    }
+    if (gone != NULL) {
+        waiters_drop(gone);
+        client_close(gone);
+    }
+}
+
+void
+control_terminal_closed(struct terminal *term)
+{
+    const struct wl_window *win = term->window;
+    if (win == NULL)
+        return;
+
+    event(term, @"closed", nil);
+    if (win->control_id == 0)
+        return;
+
+    if (win->exited) {
+        waiters_answer(win);
+        return;
+    }
+
+    /* Closed before its program has exited: footd says with what that does, if it can */
+    const bool awaited = session_link_end_awaited(term->session);
+    tll(struct waiter) failed_waiters = tll_init();
+    tll_foreach(waiters, it) {
+        if (it->item.id != win->control_id)
+            continue;
+
+        if (awaited) {
+            it->item.id = 0;
+            it->item.session = session_link_id(term->session);
+        } else {
+            tll_push_back(failed_waiters, it->item);
+            tll_remove(waiters, it);
+        }
+    }
+    tll_foreach(failed_waiters, it)
+        waiter_answer(&it->item, false, 0);
+    tll_free(failed_waiters);
+}
+
+/* The client's request ('args' nil: it wasn't one) is run, and answered; that's it */
+static void
+client_serve(struct client *c, NSMutableArray<NSString *> *args, NSData *data)
+{
+    @autoreleasepool {
+        /*
+         * (A command that asks runs others meanwhile: it has found its
+         * terminals by then)
+         */
+        struct client *const outer = control.client;
+        struct terminal *const outer_caller = control.caller;
+        const bool outer_waits = control.waits;
+        const bool outer_scoped = control.scoped;
+
+        /*
+         * Asked through footd: called in that session's terminal. On
+         * another machine, it's for that machine's terminals
+         */
+        control.caller = c->via_footd ? sessions_terminal(c->session) : terminal_of(c->pid);
+        control.scoped = c->via_footd && control.caller != NULL &&
+                         host_of(control.caller)[0] != '\0';
+        control.client = c;
+        control.waits = false;
+        const struct reply reply =
+            c->via_footd && control.caller == NULL
+                ? failed(@"no window of foot's shows this terminal now")
+            : args != nil ? execute(args, data) : failed(@"not a request");
+        const bool waits = control.waits;
+        control.caller = outer_caller;
+        control.scoped = outer_scoped;
+        control.client = outer;
+        control.waits = outer_waits;
+
+        /*
+         * (The FDM has it no more: fdm_client().) One that waits is
+         * answered later, or goes: that's all that's heard of it
+         * (through footd: its CANCEL)
+         */
+        if (!waits)
+            client_answer(c, reply);
+        else if (c->via_footd)
+            ;
+        else if (!fdm_add(control.fdm, c->conn.fd, EPOLLIN, &fdm_waiter, c)) {
+            waiters_drop(c);
+            session_conn_close(&c->conn);
+            free(c);
+        }
     }
 
     /* What the command changed is drawn */
@@ -887,7 +1800,7 @@ fdm_listen(struct fdm *fdm, int fd, int events, void *data)
         return true;
     }
 
-    struct client *c = xmalloc(sizeof(*c));
+    struct client *c = xcalloc(1, sizeof(*c));
     session_conn_init(&c->conn, client);
 
     /* Who asks: for the terminal it's in (terminal_of()) */
@@ -967,6 +1880,19 @@ control_fini(void)
 {
     if (control.listen_fd < 0)
         return;
+
+    tll_foreach(pending_commands, it)
+        it->item->cancelled = true;
+    tll_foreach(waiters, it) {
+        client_close(it->item.client);
+        tll_remove(waiters, it);
+    }
+    tll_foreach(watchers, it) {
+        client_close(it->item.client);
+        free(it->item.ids);
+        free(it->item.host);
+        tll_remove(watchers, it);
+    }
 
     fdm_del(control.fdm, control.listen_fd);
     unlink(control.path);

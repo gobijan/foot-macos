@@ -337,6 +337,7 @@ app_reload_config(void)
     tll_free(replaced);
 
     app_set_quake_hotkey(initial->macos.quake.hotkey.sym, initial->macos.quake.hotkey.mods);
+    shortcuts_apply(initial);
 
     LOG_INFO("the configuration was reloaded");
     app_run_hooks();

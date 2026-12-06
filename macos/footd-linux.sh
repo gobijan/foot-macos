@@ -23,9 +23,12 @@ fi
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
-# What footd is built from: the sources' contents (and this script's).
-# The patterns are git's (set -f), not the shell's: those in macos/ too
+# What footd is built from: the sources' contents (and this script's),
+# with the files that are part of it (the shells' scripts, the agents'
+# skill and guide). The patterns are git's (set -f), not the shell's:
+# those in macos/ too
 sources="*.c *.h *meson.build meson_options.txt subprojects/*.wrap macos/footd-linux.sh"
+sources="$sources macos/embed-file.py macos/shell-integration macos/agents"
 # shellcheck disable=SC2086
 key=$(cd "$root" && set -f && git ls-files -z -- $sources | xargs -0 shasum | shasum | cut -c1-16)
 
