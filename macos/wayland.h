@@ -344,6 +344,9 @@ struct wl_window {
     bool exited;
     int exit_code;
 
+    /* Its PTY is closed, as what ran there is gone (not: the terminal was closed) */
+    bool pty_closed;
+
     /* Since when the shell's command runs (wayl_command_executed()) */
     bool command_running;
     struct timespec command_started;

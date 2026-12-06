@@ -1502,6 +1502,15 @@ terminal_exited(struct terminal *term, int exit_code)
 void
 wayl_program_exited(struct terminal *term, int status)
 {
+    /*
+     * The terminal was closed while its program ran, which ended it:
+     * not an exit to tell of. Who waits for it is told that it was
+     * closed (control_terminal_closed()), whether the window is gone
+     * before the program is, or after it.
+     */
+    if (term->shutdown.in_progress && (term->window == NULL || !term->window->pty_closed))
+        return;
+
     terminal_exited(term, WIFEXITED(status) ? WEXITSTATUS(status) :
                           WIFSIGNALED(status) ? 128 + WTERMSIG(status) : EXIT_FAILURE);
 }
@@ -1509,7 +1518,11 @@ wayl_program_exited(struct terminal *term, int status)
 void
 wayl_pty_closed(struct terminal *term)
 {
-    if (term->window != NULL && term->window->exited)
+    if (term->window == NULL)
+        return;
+
+    term->window->pty_closed = true;
+    if (term->window->exited)
         waiters_answer(term->window);
 }
 
