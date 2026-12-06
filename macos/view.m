@@ -1030,8 +1030,7 @@ wayl_input_sent(struct terminal *term, const void *data, size_t len)
     if (upload_from(term, pb))
         return YES;
 
-    NSArray<NSURL *> *urls = [pb readObjectsForClasses:@[[NSURL class]]
-                                               options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    NSArray<NSURL *> *urls = clipboard_file_urls(pb);
 
     if (urls.count > 0) {
         NSMutableString *list = [NSMutableString string];

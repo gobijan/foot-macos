@@ -252,9 +252,7 @@ upload_from(struct terminal *term, NSPasteboard *pb)
     if (host == NULL || host[0] == '\0' || !sessions_upload_supported())
         return false;
 
-    NSArray<NSURL *> *urls =
-        [pb readObjectsForClasses:@[[NSURL class]]
-                          options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    NSArray<NSURL *> *urls = clipboard_file_urls(pb);
     if (urls.count > 0)
         return start(term, urls, @[]);
 

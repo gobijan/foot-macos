@@ -2745,6 +2745,26 @@ class Tests:
             if len(files()) != 3:
                 raise Failure(f'a folder dropped: {files()}')
 
+            # Dropped on a window on this Mac, they're the files themselves:
+            # their paths (the Finder gives them by reference)
+            pasted_here = os.path.join(tmp, 'pasted-here')
+            reader = int(at('launch', 'sh', '-c',
+                            f'read -r line; echo "$line" > {pasted_here}; sleep 100'))
+            number = [e['window'] for e in terminals() if e['id'] == reader][0]
+            drop(f'{shot}\n{notes}')
+            t.wait('their paths, on this Mac',
+                   lambda: 'notes.txt' in at('get-text', f'--id={reader}'), foot)
+            at('send-key', f'--id={reader}', 'enter')
+            t.wait('what was pasted, on this Mac', lambda: os.path.exists(pasted_here) and
+                   os.path.getsize(pasted_here) > 0, foot)
+            with open(pasted_here) as f:
+                paths = shlex.split(f.read())
+            if paths != [os.path.realpath(shot), os.path.realpath(notes)]:
+                raise Failure(f'pasted for the files dropped, on this Mac: {paths}')
+            at('close', '--force', f'--id={reader}')
+            if len(files()) != 3:
+                raise Failure(f'dropped on this Mac, and copied there: {files()}')
+
             # Its window closed, and opened again (Edit > Undo Close): the
             # session there is the one it was, with what it has written
             def there_now():

@@ -1,4 +1,4 @@
-#import <AppKit/AppKit.h>
+#import "app.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -36,11 +36,23 @@ wayl_clipboard_clear(struct wayland *wayl, long change_count)
         [pb clearContents];
 }
 
-static NSArray<NSURL *> *
-file_urls(NSPasteboard *pb)
+NSArray<NSURL *> *
+clipboard_file_urls(NSPasteboard *pb)
 {
-    return [pb readObjectsForClasses:@[[NSURL class]]
-                             options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    NSArray<NSURL *> *urls = [pb readObjectsForClasses:@[[NSURL class]]
+                                               options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+
+    /*
+     * The Finder gives files by reference (file:///.file/id=...), which
+     * is nothing a shell could use: the files' paths
+     */
+    NSMutableArray<NSURL *> *files = [NSMutableArray array];
+    for (NSURL *url in urls) {
+        NSURL *file = url.filePathURL;
+        if (file != nil)
+            [files addObject:file];
+    }
+    return files;
 }
 
 bool
@@ -57,7 +69,7 @@ wayl_clipboard_get(struct wayland *wayl, enum data_offer_mime_type *mime_type,
     NSPasteboard *pb = [NSPasteboard generalPasteboard];
     NSString *text = nil;
 
-    NSArray<NSURL *> *urls = file_urls(pb);
+    NSArray<NSURL *> *urls = clipboard_file_urls(pb);
     if (urls.count > 0) {
         NSMutableString *list = [NSMutableString string];
         for (NSURL *url in urls)

@@ -1777,9 +1777,7 @@ app_remove_footd(NSString *host)
 /* Services: New foot Window Here, New foot Tab Here */
 - (void)openFolders:(NSPasteboard *)pasteboard tabs:(bool)tabs
 {
-    NSArray<NSURL *> *urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
-                                                       options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
-    for (NSURL *url in urls) {
+    for (NSURL *url in clipboard_file_urls(pasteboard)) {
         if (tabs)
             new_tab(url.fileSystemRepresentation);
         else

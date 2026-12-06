@@ -39,6 +39,12 @@ void agents_set_up(void);
 /* macos-quake-hotkey is another one now (the configuration was reloaded) */
 void app_set_quake_hotkey(uint32_t sym, unsigned mods);
 
+/*
+ * clipboard.m: the files a pasteboard has (the clipboard, a drag), by
+ * their paths (the Finder gives them by reference)
+ */
+NSArray<NSURL *> *clipboard_file_urls(NSPasteboard *pb);
+
 /* notifications.m: before the application has finished launching */
 void notifications_init(void);
 

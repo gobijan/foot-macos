@@ -418,11 +418,15 @@ poll_action(void)
             [pasteboard setData:[NSData dataWithBytes:png length:sizeof(png) - 1]
                         forType:NSPasteboardTypePNG];
         } else {
+            /* By reference (file:///.file/id=...), as the Finder gives them */
+            NSMutableArray<NSString *> *paths = [lines mutableCopy];
+            paths[0] = [lines[0] substringFromIndex:first[0].length + 1];
             NSMutableArray<NSURL *> *urls = [NSMutableArray array];
-            NSString *path = [lines[0] substringFromIndex:first[0].length + 1];
-            [urls addObject:[NSURL fileURLWithPath:path]];
-            for (NSUInteger i = 1; i < lines.count; i++)
-                [urls addObject:[NSURL fileURLWithPath:lines[i]]];
+            for (NSString *path in paths) {
+                NSURL *url = [NSURL fileURLWithPath:path];
+                NSURL *reference = url.fileReferenceURL;
+                [urls addObject:reference != nil ? reference : url];
+            }
             [pasteboard writeObjects:urls];
         }
 
