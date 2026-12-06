@@ -545,8 +545,8 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
 
     <div class="facts">
       <div>
-        <h3>After a restart of the Mac, too</h3>
-        <p>The programs end with the Mac, what you had doesn't: the windows, their tabs and splits, and what each one showed, scrollback included. Below it, a new shell, in the directory you were in.</p>
+        <h3>After a restart, too</h3>
+        <p>Local programs end with the Mac, what you had doesn't: windows, tabs, splits and scrollback come back with a fresh shell in each directory.</p>
       </div>
       <div>
         <h3>Everything comes back</h3>
@@ -554,11 +554,19 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       </div>
       <div>
         <h3>One connection per machine</h3>
-        <p>All windows, tabs and splits on a machine share it, as do the ports you open from there, and it uses your SSH configuration, keys and agent. Shell &gt; Connections lists the machines, how they're connected, and which of their ports are open.</p>
+        <p>All windows, tabs and splits on a machine share it, as do the ports you open from there, and it uses your SSH configuration, keys and agent. Shell &gt; Connections lists them all.</p>
       </div>
       <div>
         <h3>Nothing to set up there</h3>
         <p>If footd isn't on the machine yet, foot offers to install it: one static file in <code>~/.local/bin</code>, no sudo. Passwords are asked for in a window, and can stay in the Keychain.</p>
+      </div>
+      <div>
+        <h3>Drop files on a server</h3>
+        <p>Drop a file on a remote window, or paste a screenshot: foot copies it to the server and pastes its path there, so tools and agents on the server can read it directly.</p>
+      </div>
+      <div>
+        <h3>The server's browser is yours</h3>
+        <p>A program on a server that opens a web page opens it in your Mac's browser. Even pages on the server itself, like <code>localhost:3000</code>: foot opens the port for it.</p>
       </div>
     </div>
   </div>
@@ -578,6 +586,8 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
         <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd></dt><dd>Split, stacked</dd></div>
         <div><dt><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>→</kbd></dt><dd>Focus the split in that direction</dd></div>
         <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>↩</kbd></dt><dd>Zoom the focused split, and back</dd></div>
+        <div><dt><kbd>⌘</kbd> <kbd>Z</kbd></dt><dd>Undo Close: reopen a split, tab or window, still running</dd></div>
+        <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>U</kbd></dt><dd>Jump to the next terminal that waits for you</dd></div>
         <div><dt><kbd>⌃</kbd> <kbd>⇥</kbd></dt><dd>The next tab; with <kbd>⇧</kbd>, the previous one</dd></div>
         <div><dt><kbd>⌘</kbd> <kbd>K</kbd></dt><dd>Clear, keeping what you've typed</dd></div>
         <div><dt><kbd>⌘</kbd> <kbd>,</kbd></dt><dd>Open foot.ini in your editor</dd></div>
@@ -635,8 +645,8 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
 
     <div class="cols">
       <div class="prose">
-        <p><code>foot @</code> runs the same commands from a script, the settings too. It starts programs in new windows, tabs and splits, waits for them, lists the terminals, types into them and reads what they show.</p>
-        <p>Coding agents use it the same way. foot &gt; Set Up foot for Agents gives Claude Code, Codex, opencode and Pi a skill: they run tests, servers and other agents in splits next to them, wait for them and read what they print. On a server too, with nothing installed there.</p>
+        <p><code>foot @</code> runs the same commands from a script, the settings too. It opens windows, tabs and splits, waits for commands to exit, types into terminals, reads what they show and streams events as JSON.</p>
+        <p>Coding agents use it the same way. foot &gt; Set Up foot for Agents gives Claude Code, Codex, opencode and Pi a skill so they can run tests, servers and other agents in splits next to them. In remote windows, <code>foot @</code> works on the server too.</p>
         <p class="dim">zsh, bash and fish mark their prompts without anything in your startup files. That's what jumping from prompt to prompt, copying a command's output and the notification for a long build go by.</p>
         <dl class="keys">
           <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>P</kbd></dt><dd>Command palette</dd></div>
@@ -656,20 +666,20 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
 
     <div class="facts">
       <div>
-        <h3>Told when it's done</h3>
-        <p><code>macos-notify-on-command-finish=10</code> notifies you when a command that took that long ends in a terminal you aren't looking at, with its exit status.</p>
+        <h3>Who waits for you</h3>
+        <p>Programs report their status (OSC 7501, OSC 9;4, or <code>foot @ status</code>): tabs show progress, a waiting dot, a check mark or a failure, the Dock counts unread terminals, and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>U</kbd> jumps to the next one.</p>
       </div>
       <div>
-        <h3>Told when foot is closed</h3>
-        <p>Quit foot while an agent works: when it's done, or waits for you, you get the notification anyway. A click on it opens foot at that session.</p>
+        <h3>Told when it's done, even when quit</h3>
+        <p><code>macos-notify-on-command-finish=10</code> notifies you when a long command ends in a background terminal. Quit foot while an agent works and notifications still arrive; clicking one opens foot at that session.</p>
       </div>
       <div>
         <h3>Closed the wrong one?</h3>
-        <p><code>Cmd+Z</code> opens the split, tab or window you just closed again, where it was. What ran in it still does.</p>
+        <p><kbd>⌘</kbd> <kbd>Z</kbd> reopens the split, tab or window you just closed, right where it was, with what ran in it still running.</p>
       </div>
       <div>
         <h3>Your keys</h3>
-        <p>Change a Shortcut: pick a command, press the keys. That works for every command, a theme or a window on your server too.</p>
+        <p>foot &gt; Change a Shortcut… lets you pick any command, theme, setting or server and press its new shortcut. Saved to <code>foot.ini</code>.</p>
       </div>
       <div>
         <h3>One keyboard, all splits</h3>
@@ -688,28 +698,8 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
         <p>Everything the terminal has shown, or what the last command printed, opens in <code>less</code> in a window of its own: to search it, or to read on while the terminal goes on.</p>
       </div>
       <div>
-        <h3>The right terminal</h3>
-        <p><code>--match</code> picks terminals by their title, directory or program: <code>foot @ send-text --match=program:less q</code> is for all that run less.</p>
-      </div>
-      <div>
-        <h3>Wait for it</h3>
-        <p><code>foot @ launch --wait --type=split make test</code> opens the split and returns when the tests are done, with their exit status. A script, or an agent, goes on from there.</p>
-      </div>
-      <div>
-        <h3>What happens, as it does</h3>
-        <p><code>foot @ events</code> prints a line of JSON when a terminal opens, changes its title or directory, finishes a command, rings its bell or closes.</p>
-      </div>
-      <div>
-        <h3>Drop a screenshot on a server</h3>
-        <p>Drop a file on a window of another machine, or paste a screenshot: foot copies it there and pastes its path. The agent on the server reads it as any file.</p>
-      </div>
-      <div>
-        <h3>Who waits for you</h3>
-        <p>A program says how it's doing, and its tab shows it: a circle that fills while it works, a dot when it waits for you, a check mark when it's done. The Dock counts the ones that wait. <code>foot @ status blocked</code> is how an agent says it.</p>
-      </div>
-      <div>
-        <h3>The server's browser is yours</h3>
-        <p>A program on a server that opens a web page opens it in your Mac's browser. A page of the server itself, as <code>localhost:3000</code>, too: foot opens the port for it.</p>
+        <h3>Scriptable &amp; waitable</h3>
+        <p><code>--match</code> picks terminals by title, directory, program or status. <code>foot @ launch --wait --type=split make test</code> runs in a split and returns its exit status so a script or agent can continue.</p>
       </div>
     </div>
   </div>
@@ -731,7 +721,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       </div>
       <div>
         <h3>foot or iTerm2</h3>
-        <p>iTerm2 has the most features of all. It keeps your jobs too when it crashes or is updated; quit it and they end, unless you change an advanced setting, and on a server it needs tmux there. foot keeps them in every case but a restart of the Mac (and then, the windows are back with what they showed, and those on a server still run), and brings what it needs to the server itself: one file.</p>
+        <p>iTerm2 has the most features of all. It keeps your jobs too when it crashes or is updated; quit it and they end, unless you change an advanced setting, and on a server it needs tmux there. foot keeps them through quits, crashes and updates, and brings what it needs to the server itself: one file. After a Mac restart, local windows come back with their scrollback and fresh shells, and server sessions keep running.</p>
         <p>Stay with iTerm2 if you use what only it has: triggers, automatic profile switching, its Python API.</p>
       </div>
       <div>

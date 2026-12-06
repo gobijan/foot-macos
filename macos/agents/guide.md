@@ -13,7 +13,7 @@ On a server (a window of foot's on another machine, over SSH), it's
 the same: what you launch runs on the server, next to you. There,
 `foot @` is for the server's terminals only, and the menus (`commands`,
 `run`) are not available. `foot @ open URL` shows a web page in the
-user's browser on their Mac (also the server's own, as
+user's browser on their Mac (including the server's own, like
 `http://localhost:3000`): there's no browser on the server. A file
 the user drops on your window there (a screenshot) is copied to the
 server: what you get is its path there.

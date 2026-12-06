@@ -517,15 +517,13 @@ is sent while the windows are idle.
   distribution) and macOS. An older one there is replaced without
   asking. Also used: foot.app in `/Applications` (on a Mac), and footd
   in `$PATH`.
-* Files go along. Drop a file on a window there (or paste one: copied
-  in the Finder, or a screenshot in the clipboard), and foot copies it
-  to that machine and pastes its path there, where the Mac's own path
-  would mean nothing: a screenshot for an agent on a server is a file
-  the agent can read. The copies are in a folder of foot's
-  (`~/.local/state/foot/dropped`; on a Mac, `dropped` in foot's
-  Application Support folder), for you only. A file keeps its name
-  (one of that name isn't replaced: the new one gets a number), and
-  what's been there for a month is removed. Files, not folders.
+* Files go along. Drop a file on a remote window, or paste one from
+  the Finder or a screenshot from the clipboard: foot copies it to that
+  machine and pastes its path there. Copies live in
+  `~/.local/state/foot/dropped` (or `dropped` in foot's Application
+  Support folder on a Mac), readable only by you, keep their names
+  (duplicates get a number), and are cleaned up after 30 days. Files
+  only, not folders.
 * A machine's ports are this Mac's when you need them. `Cmd`+click on a
   server's URL in a window there (`http://localhost:3000`, also
   `127.0.0.1`, `[::1]` and `0.0.0.0:3000`; a database's too, e.g.
@@ -558,7 +556,7 @@ is sent while the windows are idle.
   its user's shell, home and `foot.ini`. `TERM` is foot's, if there's
   terminfo for it there; else `xterm-256color`.
 * Not there yet: asking before closing a window when something runs in
-  it, and dragging files into it (their paths are this Mac's).
+  it.
 
 ## Status
 
@@ -771,9 +769,9 @@ through the SSH connection that's open already.
 A program on the server that opens a web page (a login in the browser,
 a development server's page) opens it in your Mac's browser: `$BROWSER`
 is set for that (unless you've set it there), to `foot @ open`. An
-address of the server itself, as `http://localhost:3000`, is
-reached through foot, as with a
-click on it (see [sessions on other machines](#sessions-on-other-machines)).
+address on the server itself, like `http://localhost:3000`, is reached
+through foot, just like clicking it (see
+[sessions on other machines](#sessions-on-other-machines)).
 
 What a server can ask for is its own: the terminals that run on it,
 and nothing else. What it launches runs on the server, in the
