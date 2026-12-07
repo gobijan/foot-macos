@@ -8,6 +8,7 @@
 <link rel="canonical" href="https://screenisland.com/shoe/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="prefetch" as="image" href="splits-small.webp">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Shoe: The persistent terminal for Mac">
 <meta property="og:description" content="Fast, native, and open source. Your local and SSH sessions keep running when you quit.">
@@ -119,7 +120,12 @@ a { color: inherit; text-decoration: none; }
 img, svg, video { display: block; max-width: 100%; }
 button, input, select { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
-code, pre, kbd { font-family: var(--mono); }
+code, pre { font-family: var(--mono); }
+kbd {
+  font-family: var(--sans);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
 
 .wrap {
   width: 100%;
@@ -167,9 +173,8 @@ code, pre, kbd { font-family: var(--mono); }
   color: var(--ink-2);
 }
 .nav-meta {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--ink-3);
+  font-size: 13.5px;
+  color: var(--ink-4);
 }
 .nav-link {
   transition: color 0.15s ease;
@@ -198,7 +203,7 @@ code, pre, kbd { font-family: var(--mono); }
 /* ---------- HERO ---------- */
 .hero {
   text-align: center;
-  padding: clamp(68px, 9.5vw, 118px) clamp(20px, 4.5vw, 48px) 0;
+  padding: clamp(44px, 9.5vw, 118px) clamp(20px, 4.5vw, 48px) 0;
 }
 .hero h1 {
   margin: 0 auto;
@@ -246,8 +251,56 @@ code, pre, kbd { font-family: var(--mono); }
 .btn:hover { transform: scale(1.025); }
 .btn:active { transform: scale(0.99); }
 .btn-primary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
   background: var(--pill-bg);
   color: var(--pill-fg);
+}
+.btn-primary::before,
+.btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.btn-primary::before {
+  z-index: -2;
+  background: url("splits-small.webp") 86% 66% / 290% auto no-repeat;
+  filter: saturate(1.7) contrast(1.18) brightness(1.15);
+}
+.btn-primary::after {
+  z-index: -1;
+  background: linear-gradient(180deg, rgba(8, 8, 10, 0.22), rgba(8, 8, 10, 0.36));
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .btn-primary:hover {
+    color: #ffffff;
+    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.85), 0 0 3px rgba(0, 0, 0, 0.85);
+    box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.38);
+  }
+  [data-mode="dark"] .btn-primary:hover {
+    color: #ffffff;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 14px 32px -10px rgba(0, 0, 0, 0.75);
+  }
+  .btn-primary:hover::before {
+    opacity: 1;
+    animation: btn-flash 0.64s step-end infinite;
+  }
+  .btn-primary:hover::after {
+    opacity: 1;
+  }
+}
+@keyframes btn-flash {
+  0%    { background-image: url("splits-small.webp"); background-size: 290% auto; background-position: 86% 66%; }
+  12.5% { background-image: url("splits-small.webp"); background-size: 210% auto; background-position: 82% 17%; }
+  25%   { background-image: url("splits-small.webp"); background-size: 340% auto; background-position: 60% 66%; }
+  37.5% { background-image: url("demo.webp");         background-size: 360% auto; background-position: 15% 35%; }
+  50%   { background-image: url("splits-small.webp"); background-size: 460% auto; background-position: 4% 5%; }
+  62.5% { background-image: url("splits-small.webp"); background-size: 260% auto; background-position: 80% 48%; }
+  75%   { background-image: url("splits-small.webp"); background-size: 620% auto; background-position: 80% 66%; }
+  87.5% { background-image: url("demo.webp");         background-size: 360% auto; background-position: 62% 24%; }
 }
 .btn-secondary {
   background: var(--pill-sec-bg);
@@ -294,13 +347,13 @@ code, pre, kbd { font-family: var(--mono); }
   position: relative;
   border-radius: 18px;
   overflow: hidden;
-  border: 1px solid var(--line);
-  background: #f4f4f6;
-  box-shadow: 0 36px 84px -32px rgba(0, 0, 0, 0.16), 0 4px 18px -6px rgba(0, 0, 0, 0.06);
+  border: 1px solid rgba(10, 10, 10, 0.12);
+  background: #17171a;
+  box-shadow: 0 36px 84px -32px rgba(0, 0, 0, 0.28), 0 4px 18px -6px rgba(0, 0, 0, 0.1);
   cursor: pointer;
 }
 [data-mode="dark"] .hero-video-frame {
-  border-color: var(--line-strong);
+  border-color: rgba(255, 255, 255, 0.1);
   box-shadow: 0 40px 90px -24px rgba(0, 0, 0, 0.72);
 }
 .hero-video-frame video {
@@ -345,14 +398,14 @@ code, pre, kbd { font-family: var(--mono); }
   right: 0;
   bottom: 0;
   height: 3px;
-  background: rgba(10, 10, 10, 0.08);
+  background: rgba(255, 255, 255, 0.1);
   pointer-events: none;
 }
 .hero-video-progress i {
   display: block;
   height: 100%;
   width: 0%;
-  background: #0a0a0a;
+  background: rgba(255, 255, 255, 0.55);
   transition: width 0.12s linear;
 }
 .hero-shot figcaption {
@@ -385,7 +438,8 @@ code, pre, kbd { font-family: var(--mono); }
 }
 .stage-tabs {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  max-width: 100%;
   gap: 4px;
   padding: 4px;
   margin-bottom: 24px;
@@ -402,6 +456,7 @@ code, pre, kbd { font-family: var(--mono); }
   font-weight: 500;
   padding: 7px 14px;
   border-radius: 999px;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -470,11 +525,23 @@ code, pre, kbd { font-family: var(--mono); }
   flex-shrink: 0;
   color: var(--ink-2);
 }
+.feature-list li > span:not(.muted) {
+  flex: 1;
+  min-width: 0;
+}
 .feature-list li span.muted {
   margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+  text-align: right;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--ink-3);
+}
+.feature-list li span.muted.keys {
+  font-family: var(--sans);
+  font-weight: 500;
+  letter-spacing: 0.03em;
 }
 
 /* ---------- INTERACTIVE MACOS TERMINAL MOCKUPS ---------- */
@@ -541,6 +608,8 @@ code, pre, kbd { font-family: var(--mono); }
   display: grid;
   place-items: center;
   margin: 0;
+  padding: 20px;
+  text-align: center;
   border: 1px dashed rgba(255, 255, 255, 0.16);
   border-radius: 12px;
   color: #a1a1aa;
@@ -873,8 +942,11 @@ code, pre, kbd { font-family: var(--mono); }
   white-space: nowrap;
 }
 .palette li span:last-child {
-  font-family: var(--mono);
+  flex-shrink: 0;
+  font-family: var(--sans);
   font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
   opacity: 0.6;
 }
 .palette li[aria-selected="true"] {
@@ -887,15 +959,15 @@ code, pre, kbd { font-family: var(--mono); }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin-top: 16px;
 }
 .tool-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   height: 38px;
-  padding: 0 15px;
+  padding: 0 13px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: var(--page-bg);
@@ -907,7 +979,7 @@ code, pre, kbd { font-family: var(--mono); }
 }
 .tool-btn:hover { border-color: var(--ink-3); transform: translateY(-1px); }
 .tool-btn kbd {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--ink-3);
 }
 .theme-picker {
@@ -920,7 +992,7 @@ code, pre, kbd { font-family: var(--mono); }
 }
 .theme-picker select {
   height: 38px;
-  max-width: 210px;
+  max-width: 190px;
   padding: 0 28px 0 14px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
@@ -1020,16 +1092,37 @@ code, pre, kbd { font-family: var(--mono); }
   color: var(--ink-2);
 }
 .spec-row kbd {
-  display: inline-block;
-  min-width: 24px;
-  padding: 1px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 7px;
   border: 1px solid var(--line-strong);
   border-bottom-width: 2px;
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--surface-2);
+  font-family: var(--sans);
   font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.05em;
   color: var(--ink);
-  text-align: center;
+  white-space: nowrap;
+}
+.kbd-list .spec-row {
+  align-items: center;
+}
+.kbd-list .spec-row dt {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.kbd-sep {
+  margin: 0 5px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 /* ---------- FOOTER (Compositor signature) ---------- */
@@ -1153,26 +1246,115 @@ code, pre, kbd { font-family: var(--mono); }
 
 /* ---------- RESPONSIVE ---------- */
 @media (max-width: 980px) {
-  .split-band { grid-template-columns: 1fr; }
+  .split-band { grid-template-columns: minmax(0, 1fr); }
   .info-panel { order: -1; }
   .info-panel-inner { max-width: none; }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bench-split { grid-template-columns: 1fr; }
-  .playground-grid { grid-template-columns: 1fr; }
-  .specs-grid { grid-template-columns: 1fr; }
+  .bench-split { grid-template-columns: minmax(0, 1fr); }
+  .playground-grid { grid-template-columns: minmax(0, 1fr); }
+  .specs-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
   .nav-meta, .nav-hide-sm { display: none; }
   .nav-right { gap: 14px; }
   .hero h1 { font-size: clamp(36px, 10.5vw, 48px); }
-  .cta-row { flex-direction: column; }
+  .hero-video-frame { border-radius: 12px; }
+  .hero-video-btn { top: 10px; right: 10px; height: 32px; padding: 0 12px; font-size: 12px; }
+  .cta-row { flex-direction: column; margin-top: 32px; }
   .cta-row .btn { width: 100%; max-width: 350px; }
   .btn-brew { font-size: 11px; padding: 0 14px; gap: 7px; }
   .btn-brew .brew-tag { font-size: 11px; padding-left: 7px; }
-  .stat-grid { grid-template-columns: 1fr; }
-  .spec-row { grid-template-columns: 112px minmax(0, 1fr); }
-  .footer { flex-direction: column; align-items: flex-start; }
-  .theme-picker { margin-left: 0; }
+  .feature-list { margin-top: 30px; }
+  .feature-list li { gap: 12px; padding: 11px 0; font-size: 13.5px; }
+  .feature-list li span.muted { font-size: 11.5px; }
+  .stage-tabs { display: flex; width: 100%; gap: 2px; padding: 3px; }
+  .stage-tab { flex: 1 1 auto; padding: 8px 6px; font-size: clamp(11px, 3.2vw, 13px); text-align: center; }
+  .stage .term { font-size: 11px; padding: 10px; white-space: pre; word-break: normal; overflow-x: auto; scrollbar-width: none; }
+  .daemon-box { font-size: 11px; padding: 9px 11px; gap: 4px 8px; }
+  .stat { padding: 20px 16px; }
+  .stat-num { font-size: clamp(26px, 7.5vw, 34px); }
+  .stat-title { font-size: 13px; }
+  .stat-vs { font-size: 11px; margin-top: 10px; padding-top: 10px; }
+  .num-table { font-size: 13px; }
+  .num-table th:not(:first-child), .num-table td { padding-left: 12px; }
+  .play-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 8px;
+  }
+  .tool-btn {
+    justify-content: center;
+    height: 36px;
+    padding: 0 12px;
+    border-color: var(--line);
+    font-size: 13px;
+  }
+  .tool-btn kbd { display: none; }
+  .theme-picker {
+    grid-column: 1 / -1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 40px;
+    margin-left: 0;
+    padding: 0 2px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+    font-size: 13.5px;
+    color: var(--ink-3);
+  }
+  .theme-picker span { flex-shrink: 0; pointer-events: none; }
+  .theme-picker select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    padding: 0 22px 0 64px;
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    font-size: 13.5px;
+    font-weight: 500;
+    text-align: right;
+    text-align-last: right;
+    background-position: calc(100% - 7px) 18px, calc(100% - 2px) 18px;
+  }
+  .cli-block { padding: 14px 16px; font-size: 12px; }
+  .spec-row { grid-template-columns: 110px minmax(0, 1fr); gap: 12px; }
+  .kbd-list .spec-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .kbd-list .spec-row dd { order: -1; flex: 1; min-width: 0; }
+  .kbd-list .spec-row dt { flex-shrink: 0; }
+  .footer {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 28px;
+  }
+  .footer-brand {
+    flex-direction: column;
+    gap: 14px;
+  }
+  .footer-actions {
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    gap: 10px;
+  }
+  .footer-actions .btn {
+    width: 100%;
+    max-width: 240px;
+  }
+  .legal-in {
+    flex-direction: column;
+    text-align: center;
+  }
+  .legal-nav {
+    justify-content: center;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -1191,7 +1373,7 @@ code, pre, kbd { font-family: var(--mono); }
     <span>Shoe</span>
   </a>
   <div class="nav-right">
-    <span class="nav-meta" id="nav-meta">v0.1.0 · macOS 14+</span>
+    <span class="nav-meta" id="nav-meta">Last update: 12/7/26</span>
     <a class="nav-link nav-hide-sm" href="#performance">Benchmarks</a>
     <a class="nav-link nav-hide-sm" href="#playground">CLI</a>
     <a class="nav-link" href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">GitHub</a>
@@ -1216,7 +1398,7 @@ code, pre, kbd { font-family: var(--mono); }
       <span class="brew-tag" data-copy-label>Copy</span>
     </button>
   </div>
-  <p class="hero-meta">Universal binary (Apple silicon &amp; Intel) · Signed &amp; notarized · MIT license · <a href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">View on GitHub</a></p>
+  <p class="hero-meta">macOS 14+ · Apple silicon &amp; Intel · Signed &amp; notarized · MIT license · <a href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">View on GitHub</a></p>
 
   <figure class="hero-shot" id="demo">
     <div class="hero-video-frame" id="hero-video-frame">
@@ -1335,12 +1517,12 @@ code, pre, kbd { font-family: var(--mono); }
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 10l3 2-3 2m5 0h5"/></svg>
           <span>Persistent SSH sessions with auto-reconnect</span>
-          <span class="muted">⇧⌘K</span>
+          <span class="muted keys">⇧⌘K</span>
         </li>
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
           <span>One-click localhost &amp; TCP port forwarding</span>
-          <span class="muted">⌘ click</span>
+          <span class="muted keys">⌘ click</span>
         </li>
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -1350,7 +1532,7 @@ code, pre, kbd { font-family: var(--mono); }
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
           <span>Native titlebar tabs, animated splits &amp; Undo Close</span>
-          <span class="muted">⌘D · ⌘Z</span>
+          <span class="muted keys">⌘D · ⌘Z</span>
         </li>
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
@@ -1365,7 +1547,7 @@ code, pre, kbd { font-family: var(--mono); }
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="10" rx="2"/><path d="M8 18h8"/></svg>
           <span>System-wide drop-down Quake terminal</span>
-          <span class="muted">⌥`</span>
+          <span class="muted keys">⌥`</span>
         </li>
       </ul>
     </div>
@@ -1455,7 +1637,7 @@ code, pre, kbd { font-family: var(--mono); }
         </div>
         <div class="play-toolbar">
           <button class="tool-btn" type="button" id="pal-show">Command Palette <kbd>⇧⌘P</kbd></button>
-          <button class="tool-btn" type="button" id="quake-show">Quake Terminal <kbd>`</kbd></button>
+          <button class="tool-btn" type="button" id="quake-show">Quake Terminal <kbd>⌥`</kbd></button>
           <label class="theme-picker" id="theme-wrap" hidden>
             <span>Theme</span>
             <select id="theme" aria-label="Preview terminal theme">
@@ -1508,17 +1690,17 @@ code, pre, kbd { font-family: var(--mono); }
         <p class="label">Keyboard</p>
         <h3>Mac shortcuts out of the box.</h3>
         <p>Every shortcut is customizable in <strong>Shoe › Change a Shortcut…</strong> and stored in <code>shoe.ini</code>.</p>
-        <dl class="spec-list">
-          <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>T</kbd></dt><dd>New tab in the current directory</dd></div>
-          <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>D</kbd> / <kbd>⇧⌘D</kbd></dt><dd>Split right or split down</dd></div>
-          <div class="spec-row"><dt><kbd>⌥⌘</kbd> <kbd>→</kbd></dt><dd>Move focus between splits</dd></div>
+        <dl class="spec-list kbd-list">
+          <div class="spec-row"><dt><kbd>⌘T</kbd></dt><dd>New tab in the current directory</dd></div>
+          <div class="spec-row"><dt><kbd>⌘D</kbd><span class="kbd-sep">/</span><kbd>⇧⌘D</kbd></dt><dd>Split right or split down</dd></div>
+          <div class="spec-row"><dt><kbd>⌥⌘→</kbd></dt><dd>Move focus between splits</dd></div>
           <div class="spec-row"><dt><kbd>⇧⌘↩</kbd></dt><dd>Zoom focused split and back</dd></div>
-          <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>Z</kbd></dt><dd>Undo Close: reopen a closed pane still running</dd></div>
+          <div class="spec-row"><dt><kbd>⌘Z</kbd></dt><dd>Undo Close: reopen a closed pane still running</dd></div>
           <div class="spec-row"><dt><kbd>⇧⌘P</kbd></dt><dd>Open Command Palette</dd></div>
           <div class="spec-row"><dt><kbd>⇧⌘K</kbd></dt><dd>Manage SSH connections &amp; forwarded ports</dd></div>
           <div class="spec-row"><dt><kbd>⇧⌘U</kbd></dt><dd>Jump to next waiting or finished terminal</dd></div>
-          <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>,</kbd> / <kbd>⇧⌘,</kbd></dt><dd>Edit or live-reload <code>shoe.ini</code></dd></div>
-          <div class="spec-row"><dt><kbd>⌥</kbd> <kbd>`</kbd></dt><dd>Toggle global Quake terminal from any app</dd></div>
+          <div class="spec-row"><dt><kbd>⌘,</kbd><span class="kbd-sep">/</span><kbd>⇧⌘,</kbd></dt><dd>Edit or live-reload <code>shoe.ini</code></dd></div>
+          <div class="spec-row"><dt><kbd>⌥`</kbd></dt><dd>Toggle global Quake terminal from any app</dd></div>
         </dl>
       </div>
     </div>

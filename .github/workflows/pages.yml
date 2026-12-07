@@ -9,6 +9,8 @@ on:
     paths:
       - macos/site/**
       - .github/workflows/pages.yml
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +33,11 @@ jobs:
 
       # Generates the site's files; not one of them
       - run: rm macos/site/make-assets.py
+
+      # Keep the nav's "Last update" date in sync with the latest commit/release
+      - run: |
+          d=$(LC_ALL=C date -u -d "$(git log -1 --format=%cI)" +"%-m/%-d/%y")
+          sed -i "s|id=\"nav-meta\">Last update: [^<]*<|id=\"nav-meta\">Last update: $d<|" macos/site/index.html
 
       - uses: actions/upload-pages-artifact@v3
         with:
