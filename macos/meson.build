@@ -205,7 +205,7 @@ if is_macos
 endif
 
 env = find_program('env', native: true)
-generate_version_sh = files('../generate-version.sh')
+generate_version_sh = files('generate-version.sh')
 version = custom_target(
   'generate_version',
   build_always_stale: true,
