@@ -3,327 +3,1128 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>foot for macOS: the fast, lightweight terminal emulator</title>
-<meta name="description" content="A native macOS port of foot, the fast, lightweight terminal emulator. Starts in 75 ms, does nothing while idle, and keeps what runs in it running when you quit.">
-<link rel="canonical" href="https://screenisland.com/foot-macos/">
+<title>Shoe — The persistent terminal for Mac</title>
+<meta name="description" content="A fast, native macOS terminal emulator and multiplexer built on foot's core. Persistent local and SSH sessions, zero-config port forwarding, and 75 ms startup. Free and open source.">
+<link rel="canonical" href="https://screenisland.com/shoe/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="foot for macOS">
-<meta property="og:description" content="The fast, lightweight terminal emulator, native on the Mac.">
-<meta property="og:url" content="https://screenisland.com/foot-macos/">
-<meta property="og:image" content="https://screenisland.com/foot-macos/og.png">
+<meta property="og:title" content="Shoe — The persistent terminal for Mac">
+<meta property="og:description" content="Fast, native, and open source. Your local and SSH sessions keep running when you quit.">
+<meta property="og:url" content="https://screenisland.com/shoe/">
+<meta property="og:image" content="https://screenisland.com/shoe/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  "name": "foot for macOS",
-  "description": "A native macOS port of foot, the fast, lightweight terminal emulator.",
+  "name": "Shoe",
+  "description": "A fast, native macOS persistent terminal emulator and multiplexer built on foot's terminal core.",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS 14 or later",
-  "url": "https://screenisland.com/foot-macos/",
-  "downloadUrl": "https://github.com/gobijan/foot-macos/releases/latest",
-  "license": "https://github.com/gobijan/foot-macos/blob/main/LICENSE",
+  "url": "https://screenisland.com/shoe/",
+  "downloadUrl": "https://github.com/gobijan/shoe/releases/latest",
+  "license": "https://github.com/gobijan/shoe/blob/main/LICENSE",
   "author": { "@type": "Person", "name": "Bijan Rahnema", "url": "https://github.com/gobijan" },
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
 }
 </script>
-<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f5f5f5" media="(prefers-color-scheme: light)">
 <script>
-// The theme chosen last time, before the first paint
 try {
-  var saved = JSON.parse(localStorage.getItem('foot-theme'));
-  if (saved && saved.css) document.documentElement.style.cssText = saved.css;
+  var m = localStorage.getItem('shoe-site-mode');
+  if (m === 'dark') document.documentElement.setAttribute('data-mode', 'dark');
 } catch (e) {}
 </script>
 <style>
-/* The colors are a foot theme's: Grok Night and Grok Day, foot's defaults
-   on macOS (macos/themes/). The Theme menu replaces them (themes.js). */
 :root {
+  color-scheme: light;
+  --page-bg: #ffffff;
+  --surface: #f2f2f2;
+  --surface-2: #fafafa;
+  --stage-bg: #0c0c0e;
+  --stage-surface: #151518;
+  --stage-border: rgba(255, 255, 255, 0.1);
+  --ink: #0a0a0a;
+  --ink-2: #525252;
+  --ink-3: #8a8a8a;
+  --ink-4: #b5b5b5;
+  --line: #e5e5e5;
+  --line-strong: #d4d4d4;
+  --pill-bg: #0a0a0a;
+  --pill-fg: #ffffff;
+  --pill-sec-bg: #ffffff;
+  --pill-sec-fg: #0a0a0a;
+  --accent: #0a84ff;
+  --highlight: #fde047;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  --mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Live terminal preview palette (default: Grok Night; updated by themes.js) */
+  --t-bg: #0a0a0a; --t-fg: #e1e1e1;
+  --t-r0: #111111; --t-r1: #f7768e; --t-r2: #9ece6a; --t-r3: #e0af68;
+  --t-r4: #7aa2f7; --t-r5: #bb9af7; --t-r6: #1abc9c; --t-r7: #c8c8c8;
+  --t-b0: #6c6c6c; --t-b1: #f7768e; --t-b2: #8bc34a; --t-b3: #ff9e64;
+  --t-b4: #7aa2f7; --t-b5: #9d7cd8; --t-b6: #3a95ab; --t-b7: #e1e1e1;
+  --t-sel-bg: #323237; --t-sel-fg: #e1e1e1; --t-cursor: #bb9af7;
+}
+
+[data-mode="dark"] {
   color-scheme: dark;
-  --bg: #0a0a0a; --fg: #e1e1e1;
-  --r0: #111111; --r1: #f7768e; --r2: #9ece6a; --r3: #e0af68;
-  --r4: #7aa2f7; --r5: #bb9af7; --r6: #1abc9c; --r7: #c8c8c8;
-  --b0: #6c6c6c; --b1: #f7768e; --b2: #8bc34a; --b3: #ff9e64;
-  --b4: #7aa2f7; --b5: #9d7cd8; --b6: #3a95ab; --b7: #e1e1e1;
-  --sel-bg: #323237; --sel-fg: #e1e1e1; --cursor: #bb9af7;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #f5f5f5; --fg: #262626;
-    --r0: #262626; --r1: #cd3048; --r2: #378e23; --r3: #a27612;
-    --r4: #2f64d2; --r5: #7d4bc6; --r6: #0a8e70; --r7: #444444;
-    --b0: #767676; --b1: #cd3048; --b2: #4caf50; --b3: #c3691e;
-    --b4: #2f64d2; --b5: #6c3eb2; --b6: #0f87a2; --b7: #262626;
-    --sel-bg: #d4d4d8; --sel-fg: #262626; --cursor: #7d4bc6;
-  }
-}
-:root {
-  --dim: color-mix(in oklab, var(--fg) 66%, var(--bg));
-  --faint: color-mix(in oklab, var(--fg) 34%, var(--bg));
-  --rule: color-mix(in oklab, var(--fg) 15%, var(--bg));
-  --raise: color-mix(in oklab, var(--fg) 6%, var(--bg));
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", "DejaVu Sans Mono", Consolas, monospace;
-  --gutter: clamp(16px, 4vw, 40px);
-  scroll-padding-top: 4.5rem;
+  --page-bg: #080809;
+  --surface: #121214;
+  --surface-2: #111113;
+  --stage-bg: #000000;
+  --stage-surface: #101012;
+  --stage-border: rgba(255, 255, 255, 0.1);
+  --ink: #f5f5f4;
+  --ink-2: #a8a29e;
+  --ink-3: #78716c;
+  --ink-4: #57534e;
+  --line: #232220;
+  --line-strong: #353330;
+  --pill-bg: #f5f5f4;
+  --pill-fg: #080809;
+  --pill-sec-bg: #121214;
+  --pill-sec-fg: #f5f5f4;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+  overflow-x: clip;
+}
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--fg);
-  font: 0.9375rem/1.6 var(--mono);
-  overflow-wrap: break-word;
+  background: var(--page-bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
-::selection { background: var(--sel-bg); color: var(--sel-fg); }
-:focus-visible { outline: 2px solid var(--cursor); outline-offset: 2px; }
-a { color: var(--r4); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
-a:hover { text-decoration-thickness: 2px; }
-p { margin: 0 0 1em; }
-h1, h2, h3 { margin: 0; font-weight: 600; }
-h2 { font-size: clamp(1.375rem, 1rem + 1.6vw, 1.875rem); line-height: 1.2; letter-spacing: -0.02em; margin-bottom: 0.8em; text-wrap: balance; }
-h3 { font-size: 1em; margin-bottom: 0.4em; }
-code, kbd, pre { font: inherit; }
-code { color: var(--r3); }
-kbd { display: inline-block; min-width: 1.6em; padding: 0 0.35em; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; background: var(--raise); text-align: center; line-height: 1.5; white-space: nowrap; }
-img { max-width: 100%; height: auto; }
-figure { margin: 0; }
+::selection { background: var(--accent); color: #fff; }
+[data-mode="dark"] ::selection { background: var(--highlight); color: #000; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: inherit; text-decoration: none; }
+img, svg, video { display: block; max-width: 100%; }
+button, input, select { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
+code, pre, kbd { font-family: var(--mono); }
 
-.wrap { max-width: 1160px; margin-inline: auto; padding-inline: var(--gutter); }
-.prose { max-width: 62ch; }
-.dim { color: var(--dim); }
-.small { font-size: 0.8125rem; line-height: 1.55; }
-
-/* Top bar */
-.bar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--rule); }
-.bar-in { display: flex; align-items: center; gap: 2.5ch; min-height: 3rem; }
-.brand { display: inline-flex; align-items: center; gap: 1ch; color: inherit; font-weight: 600; text-decoration: none; }
-.brand img { display: block; }
-.bar nav { display: flex; gap: 2.5ch; margin-right: auto; }
-.bar nav a, .bar-in > a { color: var(--dim); text-decoration: none; }
-.bar nav a:hover, .bar-in > a:hover { color: var(--fg); }
-.theme { display: inline-flex; align-items: center; gap: 1ch; color: var(--dim); }
-.theme-box { position: relative; display: inline-flex; }
-.theme-box::after { content: "▾"; position: absolute; right: 0.6ch; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--dim); }
-.theme select { appearance: none; -webkit-appearance: none; max-width: 22ch; padding: 0.15rem 2.6ch 0.15rem 1ch; border: 1px solid var(--rule); border-radius: 0; background: var(--raise); color: var(--fg); font: inherit; text-overflow: ellipsis; }
-@media (max-width: 860px) { .bar nav { display: none; } .theme { margin-left: auto; } }
-@media (max-width: 430px) { .theme-label { display: none; } }
-
-/* Hero */
-.hero { padding-top: clamp(40px, 7vw, 88px); padding-bottom: clamp(32px, 5vw, 56px); }
-.lockup { --px: 5px; display: block; width: calc(58 * var(--px)); height: calc(22 * var(--px)); shape-rendering: crispEdges; margin-bottom: clamp(28px, 4vw, 48px); }
-@media (min-width: 400px) { .lockup { --px: 6px; } }
-@media (min-width: 540px) { .lockup { --px: 8px; } }
-@media (min-width: 720px) { .lockup { --px: 10px; } }
-@media (min-width: 960px) { .lockup { --px: 12px; } }
-@media (min-width: 1280px) and (min-height: 1000px) { .lockup { --px: 14px; } }
-.lockup .word { fill: var(--fg); }
-.c0 { fill: var(--r0); } .c1 { fill: var(--r1); } .c2 { fill: var(--r2); } .c3 { fill: var(--r3); }
-.c4 { fill: var(--r4); } .c5 { fill: var(--r5); } .c6 { fill: var(--r6); } .c7 { fill: var(--r7); }
-.c8 { fill: var(--b0); } .c9 { fill: var(--b1); } .c10 { fill: var(--b2); } .c11 { fill: var(--b3); }
-.c12 { fill: var(--b4); } .c13 { fill: var(--b5); } .c14 { fill: var(--b6); } .c15 { fill: var(--b7); }
-h1 { max-width: 23ch; font-size: clamp(1.75rem, 1.1rem + 2.7vw, 2.875rem); line-height: 1.12; letter-spacing: -0.035em; text-wrap: balance; }
-.lead { max-width: 60ch; margin: 1.4em 0 2em; font-size: 1.0625rem; color: var(--dim); }
-
-.get { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.75rem 2ch; margin-bottom: 1.1rem; }
-.cmd { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; border: 1px solid var(--rule); background: var(--raise); }
-.cmd-text { display: flex; gap: 1ch; min-width: 0; padding: 0.6rem 1.5ch; overflow-x: auto; white-space: nowrap; }
-.cmd-text::before { content: "❯"; color: var(--r5); }
-.cmd code { color: var(--fg); }
-.button, .cmd button, .ghost {
-  display: inline-flex; align-items: center; gap: 1ch; padding: 0.6rem 2ch; border: 0; border-radius: 0;
-  background: var(--fg); color: var(--bg); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+.wrap {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding-inline: clamp(20px, 4.5vw, 48px);
 }
-.button:hover, .cmd button:hover { background: var(--b7); background: color-mix(in oklab, var(--fg) 86%, var(--bg)); }
-.cmd button { align-self: stretch; min-width: 9ch; justify-content: center; background: transparent; color: var(--dim); font-weight: 400; border-left: 1px solid var(--rule); }
-.cmd button:hover { background: var(--rule); color: var(--fg); }
-.ghost { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--faint); font-weight: 400; }
-.ghost:hover { box-shadow: inset 0 0 0 1px var(--fg); }
-.ghost kbd { border-color: var(--faint); background: none; }
 
-.shot { margin-top: clamp(8px, 2vw, 24px); }
-/* The picture has the window's shadow around it: the window lines up with the text */
-.shot img { display: block; width: 103.8%; max-width: none; margin-inline: -1.9%; }
-.shot figcaption { margin-top: -0.6rem; color: var(--dim); }
+.label {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
 
-/* The film: a recording of foot (demo.mp4), with its own backdrop */
-.film { margin-top: clamp(40px, 6vw, 72px); }
-.film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--rule); background: #0a0a0a; }
-.film figcaption { margin-top: 0.6rem; color: var(--dim); }
+/* ---------- TOP NAV (Robbie Tilton restraint) ---------- */
+.nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 26px clamp(20px, 4.5vw, 48px) 0;
+  font-size: 15px;
+}
+.nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.nav-brand img {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+.nav-right {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  color: var(--ink-2);
+}
+.nav-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.nav-link {
+  transition: color 0.15s ease;
+}
+.nav-link:hover { color: var(--ink); }
+.mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.mode-btn:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+  transform: scale(1.05);
+}
 
-/* Sections */
-.sec { padding-block: clamp(64px, 9vw, 120px); }
-.sec + .sec { border-top: 1px solid var(--rule); }
-.cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
-@media (min-width: 940px) { .cols { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); } }
+/* ---------- HERO ---------- */
+.hero {
+  text-align: center;
+  padding: clamp(68px, 9.5vw, 118px) clamp(20px, 4.5vw, 48px) 0;
+}
+.hero h1 {
+  margin: 0 auto;
+  max-width: 14ch;
+  font-size: clamp(44px, 6.4vw, 76px);
+  line-height: 1.03;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.hero-sub {
+  margin: 20px auto 0;
+  max-width: 44ch;
+  font-size: clamp(18px, 2.2vw, 24px);
+  line-height: 1.38;
+  font-weight: 400;
+  color: var(--ink-2);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
 
-/* Performance */
-.wake figcaption { margin-bottom: 1.2rem; color: var(--dim); }
-.wake-row { display: grid; grid-template-columns: 8ch minmax(0, 1fr) 9ch; align-items: center; gap: 1ch; margin-bottom: 0.6rem; }
-.wake-row span:last-child { text-align: right; color: var(--dim); }
-.strip { height: 2.5rem; border-block: 1px solid var(--rule); background: linear-gradient(90deg, var(--tick) 0 var(--tick-w, 1px), transparent 0) 14px 0 / var(--gap) 100% repeat-x; }
-.scale { display: flex; align-items: center; gap: 1ch; margin: 0.9rem 0 0 9ch; color: var(--dim); }
-.scale i { width: 64px; height: 0.5rem; border: 1px solid var(--faint); border-top: 0; }
+.cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-top: 42px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 50px;
+  padding: 0 26px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 0;
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+.btn:hover { transform: scale(1.025); }
+.btn:active { transform: scale(0.99); }
+.btn-primary {
+  background: var(--pill-bg);
+  color: var(--pill-fg);
+}
+.btn-secondary {
+  background: var(--pill-sec-bg);
+  color: var(--pill-sec-fg);
+  border: 1.5px solid var(--line-strong);
+}
+.btn-secondary:hover { border-color: var(--ink-3); }
+.btn-brew {
+  font-family: var(--mono);
+  font-size: 13px;
+  padding: 0 20px;
+  gap: 10px;
+  max-width: 100%;
+}
+.btn-brew .brew-prompt { color: var(--ink-3); user-select: none; flex-shrink: 0; }
+.btn-brew .brew-cmd { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.btn-brew .brew-tag {
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.hero-meta {
+  margin: 18px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.hero-meta a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line-strong);
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+}
+.hero-meta a:hover { color: var(--ink); text-decoration-color: currentColor; }
 
-.metrics { display: grid; gap: 2.5rem clamp(32px, 5vw, 72px); margin-top: clamp(48px, 6vw, 80px); }
-@media (min-width: 760px) { .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.metric figcaption { margin-bottom: 0.7rem; }
-.metric dl { display: grid; gap: 0.3rem; margin: 0; }
-.metric dl > div { display: grid; grid-template-columns: 8ch minmax(0, 1fr); align-items: center; gap: 1ch; }
-.metric dt { color: var(--dim); }
-.metric dd { display: flex; align-items: center; gap: 1ch; margin: 0; color: var(--dim); white-space: nowrap; }
-.metric dd::before { content: ""; flex: none; width: calc(var(--v) * (100% - 10ch)); min-width: 3px; height: 0.8rem; background: var(--faint); }
-.metric .us dt, .metric .us dd { color: var(--fg); }
-.metric .us dd::before { background: var(--fg); }
+.hero-shot {
+  margin: clamp(32px, 4.5vw, 56px) auto 0;
+  max-width: 1240px;
+}
+.hero-shot img {
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+.hero-shot figcaption {
+  margin-top: -8px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
 
-.thru { margin-top: clamp(48px, 6vw, 80px); }
-.table-box { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; }
-th, td { padding: 0.35rem 2ch 0.35rem 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; font-weight: 400; }
-thead th { color: var(--dim); }
-.num th:not(:first-child), .num td { text-align: right; padding-right: 0; padding-left: 2ch; font-variant-numeric: tabular-nums; }
-.num td { color: var(--dim); }
-.num td.best { color: var(--fg); font-weight: 600; }
-.num { max-width: 800px; }
-.note { max-width: 86ch; margin-top: 1.4rem; color: var(--dim); }
+/* ---------- ARCHITECTURAL 50/50 SPLIT (Compositor signature) ---------- */
+.split-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin-top: clamp(72px, 9vw, 128px);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.stage {
+  background: var(--stage-bg);
+  color: #f5f5f4;
+  padding: clamp(36px, 5vw, 68px) clamp(20px, 4vw, 56px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.stage-inner {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+}
+.stage-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.stage-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #a1a1aa;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.stage-tab:hover { color: #fff; }
+.stage-tab[aria-selected="true"] {
+  background: #ffffff;
+  color: #0a0a0a;
+}
 
-/* A window, as in the screenshot */
-.win { overflow: hidden; border: 1px solid var(--rule); border-radius: 10px; background: var(--bg); box-shadow: 0 22px 50px -18px rgb(0 0 0 / 0.5); }
-.win-bar { display: flex; align-items: center; gap: 8px; height: 28px; padding-inline: 10px; background: var(--raise); color: var(--dim); font-size: 0.8125rem; }
-.win-bar i { width: 12px; height: 12px; border-radius: 50%; }
-.win-bar i:nth-child(1) { background: #ff5f57; } .win-bar i:nth-child(2) { background: #febc2e; } .win-bar i:nth-child(3) { background: #28c840; }
-.win-bar span { flex: 1; margin-right: 52px; text-align: center; }
-/* foot's defaults: SF Mono 13, pad=8x8 */
-.term { clip-path: inset(8px 0 0); height: calc(10 * 1.35em + 16px); margin: 0; padding: 8px; overflow: hidden; font-size: 0.8125rem; line-height: 1.35; white-space: pre-wrap; word-break: break-all; }
+.info-panel {
+  background: var(--surface);
+  padding: clamp(48px, 6vw, 84px) clamp(24px, 5vw, 80px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.info-panel-inner {
+  max-width: 460px;
+}
+.info-panel h2 {
+  margin: 14px 0 0;
+  font-size: clamp(24px, 2.4vw, 30px);
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.info-copy {
+  margin-top: 22px;
+  color: var(--ink-2);
+  font-size: 15.5px;
+  line-height: 1.62;
+}
+.info-copy p { margin: 0 0 16px; }
+.info-copy p:last-child { margin-bottom: 0; }
+.info-copy a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line-strong);
+}
+.info-copy code {
+  font-size: 0.9em;
+  color: var(--ink);
+}
+
+.feature-list {
+  list-style: none;
+  margin: 40px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line-strong);
+}
+.feature-list li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  padding: 9px 4px;
+  font-size: 14px;
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.feature-list li svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--ink-2);
+}
+.feature-list li span.muted {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+/* ---------- INTERACTIVE MACOS TERMINAL MOCKUPS ---------- */
+.win {
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 12px;
+  background: var(--t-bg);
+  color: var(--t-fg);
+  box-shadow: 0 28px 64px -20px rgba(0, 0, 0, 0.65);
+}
+.win-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding-inline: 12px;
+  background: color-mix(in srgb, var(--t-fg) 6%, var(--t-bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--t-fg) 10%, var(--t-bg));
+  color: color-mix(in srgb, var(--t-fg) 58%, var(--t-bg));
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+}
+.win-bar i { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+.win-bar i:nth-child(1) { background: #ff5f57; }
+.win-bar i:nth-child(2) { background: #febc2e; }
+.win-bar i:nth-child(3) { background: #28c840; }
+.win-bar span {
+  flex: 1;
+  margin-right: 46px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.term {
+  height: calc(9 * 1.42em + 20px);
+  margin: 0;
+  padding: 10px 12px;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.42;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.term.short { height: calc(4 * 1.42em + 20px); }
 .term span { display: block; }
-.term .late, .term .set { box-shadow: -5px 0 0 var(--bg), -8px 0 0 var(--r3); }
-.prompt { color: var(--r5); }
+.term .prompt { color: var(--t-r5); font-weight: 600; }
+.term .late, .term .set {
+  box-shadow: -6px 0 0 var(--t-bg), -9px 0 0 var(--t-r3);
+}
+.term .said { color: var(--t-r3); }
+.term u { color: var(--t-r4); text-underline-offset: 3px; }
 
-/* Sessions */
+/* Sessions & SSH demo chrome */
 .desk { position: relative; }
-.desk .win { transition: opacity 0.2s, scale 0.2s; }
-.desk.quit .win { opacity: 0; scale: 0.97; visibility: hidden; transition: opacity 0.2s, scale 0.2s, visibility 0s 0.2s; }
-.desk-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; border: 1px dashed var(--rule); border-radius: 10px; color: var(--dim); opacity: 0; transition: opacity 0.2s; }
+.desk .win { transition: opacity 0.2s ease, transform 0.2s ease; }
+.desk.quit .win { opacity: 0; transform: scale(0.97); visibility: hidden; transition: opacity 0.2s, transform 0.2s, visibility 0s 0.2s; }
+.desk-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  color: #a1a1aa;
+  font-size: 14px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
 .desk.quit .desk-empty { opacity: 1; }
-.socket { width: 1px; height: 1.6rem; margin-left: 4ch; background: var(--faint); }
-.desk.quit + .socket { background: none; }
-.footd { display: grid; gap: 0.1rem 2ch; padding: 0.7rem 1.5ch; border: 1px solid var(--faint); }
-@media (min-width: 560px) { .footd { grid-template-columns: auto 1fr auto; align-items: baseline; } }
-.footd output { color: var(--r2); }
-.demo-controls { margin-top: 1.4rem; }
-.demo-controls p { min-height: 1.55em; margin: 0.8rem 0 0; color: var(--dim); }
-.cols + .cols { margin-top: clamp(56px, 7vw, 96px); }
+.socket {
+  width: 1px;
+  height: 22px;
+  margin-left: 28px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: opacity 0.2s ease;
+}
+.desk.quit + .socket { opacity: 0.2; }
+.daemon-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  padding: 11px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.daemon-box b { color: #ffffff; }
+.daemon-box span { color: #a1a1aa; }
+.daemon-box output { margin-left: auto; color: #9ece6a; }
 
-/* Sessions on another machine: this Mac, ssh, the server */
-.machine { padding: 0 1.5ch 1.5ch; border: 1px dashed var(--rule); border-radius: 10px; }
-.machine > * { transition: opacity 0.3s; }
-.machine-name { margin: 0.5rem 0 0.7rem; color: var(--dim); }
-.machine.asleep > :not(.machine-name) { opacity: 0.25; }
-.badge { display: inline-block; width: 0.6em; height: 0.6em; margin-right: 0.5ch; border-radius: 50%; background: var(--r4); }
-.ssh { display: flex; align-items: center; gap: 2ch; min-height: 3.4rem; margin-left: calc(5.5ch + 1px); padding-left: 2ch; border-left: 1px solid var(--faint); color: var(--dim); }
-.ssh.lost { border-left: 1px dashed var(--r1); color: var(--r1); }
-.ssh.lost code { color: inherit; }
-.term .said { color: var(--r3); }
+.machine {
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.machine > * { transition: opacity 0.25s ease; }
+.machine.asleep > :not(.machine-name) { opacity: 0.28; }
+.machine-name {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8a8a93;
+}
+.badge {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #7aa2f7;
+  vertical-align: middle;
+}
+.ssh-pipe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 44px;
+  margin-left: 28px;
+  padding-left: 16px;
+  border-left: 1px solid rgba(255, 255, 255, 0.24);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: #a1a1aa;
+}
+.ssh-pipe.lost {
+  border-left-style: dashed;
+  border-left-color: #f7768e;
+  color: #f7768e;
+}
+.ssh-pipe span { color: #9ece6a; }
 
-/* A server's port, on this Mac */
-.term.short { height: calc(4 * 1.35em + 16px); }
-.term u { color: var(--r4); text-underline-offset: 2px; }
-.ssh span { color: var(--r2); }
-#ports-link { flex-wrap: wrap; align-content: center; row-gap: 0; }
-#ports-link code { white-space: nowrap; }
+.demo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 20px;
+}
+.stage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.stage-btn:hover { background: rgba(255, 255, 255, 0.13); border-color: rgba(255, 255, 255, 0.45); }
+.stage-btn:disabled { opacity: 0.45; cursor: default; }
+.stage-btn kbd {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.demo-caption {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #a1a1aa;
+  min-height: 1.45em;
+}
+.stage-video video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #000;
+}
+.stage-video p {
+  margin: 14px 0 0;
+  font-size: 13.5px;
+  color: #a1a1aa;
+}
 
-.facts { display: grid; gap: 2rem clamp(32px, 5vw, 72px); margin-top: clamp(48px, 6vw, 80px); }
-@media (min-width: 760px) { .facts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.facts p { margin: 0; color: var(--dim); }
-/* Why: foot and another terminal; then when the other one is the better choice */
-@media (min-width: 760px) { .facts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.two p:first-of-type { color: var(--fg); }
-.two p + p { margin-top: 0.7em; }
+/* ---------- GENERAL SECTIONS ---------- */
+.section {
+  padding-block: clamp(72px, 9.5vw, 128px);
+}
+.section + .section {
+  border-top: 1px solid var(--line);
+}
+.section-head {
+  max-width: 640px;
+}
+.section-head h2 {
+  margin: 14px 0 0;
+  font-size: clamp(28px, 3.6vw, 44px);
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.section-head p {
+  margin: 16px 0 0;
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
 
-/* Mac */
-.keys { display: grid; gap: 0.45rem; margin: 0; }
-.keys div { display: grid; grid-template-columns: 12ch minmax(0, 1fr); gap: 1ch; align-items: baseline; }
-.keys dt { white-space: nowrap; }
-.keys dd { margin: 0; color: var(--dim); }
-.prose .keys { margin-top: 1.6rem; }
-.facts .ghost { margin-top: 1rem; }
+/* ---------- PERFORMANCE METRICS ---------- */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: 48px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.stat {
+  background: var(--page-bg);
+  padding: 28px 24px;
+}
+.stat-num {
+  font-family: var(--sans);
+  font-size: clamp(32px, 3.4vw, 44px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.stat-title {
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.stat-vs {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
 
-/* Control: the command palette, over a window with splits. The settings
-   it has are the window's: --size, --pad, data-cursor, .blink */
+.bench-split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(32px, 5vw, 72px);
+  align-items: start;
+  margin-top: 56px;
+}
+.bench-note h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.bench-note p {
+  margin: 10px 0 0;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.bench-note .bench-foot {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.bench-note a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line-strong);
+}
+.bench-note a:hover { color: var(--ink); }
+
+.table-wrap { overflow-x: auto; }
+.num-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.num-table th, .num-table td {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  font-weight: 400;
+}
+.num-table thead th {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+.num-table th:not(:first-child),
+.num-table td {
+  text-align: right;
+  padding-left: 20px;
+  font-family: var(--mono);
+}
+.num-table tbody th { font-weight: 500; color: var(--ink); }
+.num-table td { color: var(--ink-2); }
+.num-table td.best { color: var(--ink); font-weight: 600; }
+
+/* ---------- PLAYGROUND: PALETTE, THEMES & CLI ---------- */
+.playground-band {
+  background: var(--surface-2);
+}
+.playground-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: clamp(32px, 5vw, 64px);
+  align-items: start;
+  margin-top: 48px;
+}
+
 .pal-win { position: relative; }
-.panes { display: flex; height: 23rem; }
+.panes { display: flex; height: 340px; }
 .split { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
 .split.down { flex-direction: column; }
-.split > * + * { border-left: 1px solid var(--rule); }
-.split.down > * + * { border-left: 0; border-top: 1px solid var(--rule); }
-.panes .term { flex: 1 1 0; min-width: 0; min-height: 0; height: auto; clip-path: none; padding: var(--pad, 8px); font-size: var(--size, 0.8125rem); }
-.cur { display: inline-block; width: 1ch; height: 1.2em; vertical-align: text-bottom; background: var(--cursor); }
-[data-cursor=beam] .cur { background: none; box-shadow: inset 2px 0 var(--cursor); }
-[data-cursor=underline] .cur { background: none; box-shadow: inset 0 -2px var(--cursor); }
-[data-cursor=hollow] .cur { background: none; box-shadow: inset 0 0 0 1px var(--cursor); }
+.split > * + * { border-left: 1px solid color-mix(in srgb, var(--t-fg) 14%, var(--t-bg)); }
+.split.down > * + * { border-left: 0; border-top: 1px solid color-mix(in srgb, var(--t-fg) 14%, var(--t-bg)); }
+.panes .term {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: var(--pad, 10px);
+  font-size: var(--size, 12.5px);
+}
+.cur {
+  display: inline-block;
+  width: 0.65em;
+  height: 1.15em;
+  vertical-align: text-bottom;
+  background: var(--t-cursor);
+}
+[data-cursor="beam"] .cur { background: none; box-shadow: inset 2px 0 var(--t-cursor); }
+[data-cursor="underline"] .cur { background: none; box-shadow: inset 0 -2px var(--t-cursor); }
+[data-cursor="hollow"] .cur { background: none; box-shadow: inset 0 0 0 1px var(--t-cursor); }
 .blink .cur { animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
-/* A panel of the system's, not the terminal's: its font is the system's too */
-.palette { position: absolute; top: 60px; left: 50%; translate: -50% 0; width: min(560px, 100% - 32px); overflow: hidden; border: 1px solid var(--rule); border-radius: 12px; background: color-mix(in oklab, var(--fg) 9%, var(--bg)); box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.55); font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
-.palette input { display: block; width: 100%; height: 50px; padding: 0 18px; border: 0; border-radius: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 18px; caret-color: var(--cursor); }
-.palette input::placeholder { color: var(--faint); opacity: 1; }
-.palette ul { position: relative; max-height: calc(8 * 28px + 12px); margin: 0; padding: 6px; overflow-y: auto; border-top: 1px solid var(--rule); list-style: none; }
-.palette ul:empty { display: none; }
-.palette li { display: flex; align-items: center; gap: 2ch; height: 28px; padding-inline: 12px; border-radius: 6px; cursor: default; }
-.palette li span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.palette li span:last-child { color: var(--dim); white-space: nowrap; }
-.palette li[aria-selected=true] { background: var(--r4); color: var(--bg); }
-.palette li[aria-selected=true] span:last-child { color: inherit; }
 
-/* Native: upstream's platform layer and the port's, as a diff */
-.diff td:nth-child(2) { color: var(--r1); }
-.diff td:nth-child(3) { color: var(--r2); }
-.diff td:nth-child(2)::before { content: "- "; }
-.diff td:nth-child(3)::before { content: "+ "; }
-.diff th[scope=row] { color: var(--fg); white-space: nowrap; }
-@media (max-width: 700px) {
-  .diff thead { display: none; }
-  .diff tr { display: block; padding-block: 0.5rem; border-bottom: 1px solid var(--rule); }
-  .diff th, .diff td { display: block; padding: 0; border: 0; }
+.palette {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(480px, calc(100% - 28px));
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--t-fg) 18%, var(--t-bg));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--t-fg) 9%, var(--t-bg));
+  color: var(--t-fg);
+  box-shadow: 0 22px 48px -12px rgba(0, 0, 0, 0.6);
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.palette input {
+  display: block;
+  width: 100%;
+  height: 46px;
+  padding: 0 16px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  caret-color: var(--t-cursor);
+}
+.palette input::placeholder { color: color-mix(in srgb, var(--t-fg) 40%, var(--t-bg)); }
+.palette ul {
+  max-height: calc(7 * 30px + 12px);
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  border-top: 1px solid color-mix(in srgb, var(--t-fg) 12%, var(--t-bg));
+  list-style: none;
+}
+.palette ul:empty { display: none; }
+.palette li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 30px;
+  padding-inline: 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.palette li span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette li span:last-child {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  opacity: 0.6;
+}
+.palette li[aria-selected="true"] {
+  background: var(--t-r4);
+  color: var(--t-bg);
+}
+.palette li[aria-selected="true"] span:last-child { opacity: 0.9; }
+
+.play-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 15px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--page-bg);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.tool-btn:hover { border-color: var(--ink-3); transform: translateY(-1px); }
+.tool-btn kbd {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.theme-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.theme-picker select {
+  height: 38px;
+  max-width: 210px;
+  padding: 0 28px 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--page-bg);
+  color: var(--ink);
+  font-size: 13px;
+  appearance: none;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 50%), linear-gradient(135deg, var(--ink-3) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 16px, calc(100% - 11px) 16px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+.play-status {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  min-height: 1.5em;
 }
 
-/* Install */
-.steps { margin: 0; padding: 0; list-style: none; }
-.steps li + li { margin-top: 1.6rem; }
-.sponsor { padding-left: 2ch; border-left: 2px solid var(--r5); }
-.sponsor .button { margin-top: 0.4rem; }
+.cli-col h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.cli-col p {
+  margin: 10px 0 0;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.cli-col code {
+  font-size: 0.88em;
+  color: var(--ink);
+  background: var(--surface);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.cli-block {
+  margin-top: 22px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: #0c0c0e;
+  border: 1px solid var(--line);
+  color: #e4e4e7;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-x: auto;
+}
+.cli-block .c-p { color: #bb9af7; }
+.cli-block .c-c { color: #71717a; }
+.cli-block .c-s { color: #9ece6a; }
+.cli-col .sub-block {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
 
-footer { border-top: 1px solid var(--rule); padding-block: 2.5rem 4rem; color: var(--dim); }
-footer p { max-width: 78ch; }
-footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem; }
+/* ---------- TECH SPECS & SHORTCUTS ---------- */
+.specs-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(40px, 6vw, 88px);
+}
+.spec-col h3 {
+  margin: 12px 0 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.spec-col > p {
+  margin: 10px 0 0;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.spec-list {
+  margin: 28px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.spec-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 16px;
+  align-items: baseline;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.spec-row dt {
+  font-weight: 500;
+  color: var(--ink);
+}
+.spec-row dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+.spec-row kbd {
+  display: inline-block;
+  min-width: 24px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--ink);
+  text-align: center;
+}
 
-/* The quake terminal: half the screen high, twice as wide as high,
-   centered at the top; the rest is darkened (macos-quake-dim=0.6) */
-#quake { top: 0; width: min(100vw, 100vh); width: min(100dvw, 100dvh); max-width: none; height: 50vh; height: 50dvh; max-height: none; margin: 0 auto; padding: 0; border: 0; border-bottom: 1px solid var(--rule); background: var(--bg); color: var(--fg); box-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.6); }
-#quake::backdrop { background: rgb(0 0 0 / 0.6); }
-#quake[open] { animation: quake-in 0.3s cubic-bezier(0.2, 0.9, 0.3, 1); }
-#quake[open]::backdrop { animation: fade-in 0.3s; }
-#quake.hiding { animation: quake-out 0.2s ease-in forwards; }
-#quake.hiding::backdrop { animation: fade-in 0.2s reverse forwards; }
-@keyframes quake-in { from { translate: 0 -100%; } }
-@keyframes quake-out { to { translate: 0 -100%; } }
-@keyframes fade-in { from { opacity: 0; } }
-.quake-term { display: flex; flex-direction: column; height: 100%; padding: 8px; overflow-y: auto; font-size: 0.8125rem; line-height: 1.35; cursor: text; }
+/* ---------- FOOTER (Compositor signature) ---------- */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: clamp(64px, 8vw, 108px) clamp(20px, 4.5vw, 48px);
+  border-top: 1px solid var(--line);
+}
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.footer-brand img {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
+}
+.footer-brand-name {
+  display: block;
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.footer-brand-tag {
+  display: block;
+  margin-top: 3px;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.legal {
+  padding: 20px clamp(20px, 4.5vw, 48px) 32px;
+  border-top: 1px dotted var(--line-strong);
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.legal-in {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+.legal-in p { margin: 0; }
+.legal-in a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line);
+}
+.legal-in a:hover { color: var(--ink); }
+.legal-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.legal-nav a { text-decoration: none; }
+.legal-nav a:hover { color: var(--ink); }
+
+/* ---------- QUAKE MODAL ---------- */
+#quake {
+  top: 0;
+  width: min(100vw, 100vh);
+  width: min(100dvw, 100dvh);
+  max-width: none;
+  height: 48vh;
+  height: 48dvh;
+  max-height: none;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0 0 14px 14px;
+  background: var(--t-bg);
+  color: var(--t-fg);
+  box-shadow: 0 32px 72px -16px rgba(0, 0, 0, 0.7);
+}
+#quake::backdrop { background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(3px); }
+#quake[open] { animation: quake-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1); }
+#quake.hiding { animation: quake-out 0.18s ease-in forwards; }
+@keyframes quake-in { from { transform: translateY(-100%); } }
+@keyframes quake-out { to { transform: translateY(-100%); } }
+.quake-term {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 14px 16px;
+  overflow-y: auto;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: text;
+}
 #quake-out { white-space: pre-wrap; }
-.quake-line { display: flex; gap: 1ch; }
-#quake-in { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; caret-color: var(--cursor); }
+.quake-line { display: flex; gap: 8px; }
+.quake-line label { color: var(--t-r5); font-weight: 600; }
+#quake-in {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  caret-color: var(--t-cursor);
+}
 
-@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+/* ---------- RESPONSIVE ---------- */
+@media (max-width: 980px) {
+  .split-band { grid-template-columns: 1fr; }
+  .info-panel { order: -1; }
+  .info-panel-inner { max-width: none; }
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bench-split { grid-template-columns: 1fr; }
+  .playground-grid { grid-template-columns: 1fr; }
+  .specs-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .nav-meta, .nav-hide-sm { display: none; }
+  .nav-right { gap: 14px; }
+  .hero h1 { font-size: clamp(36px, 10.5vw, 48px); }
+  .cta-row { flex-direction: column; }
+  .cta-row .btn { width: 100%; max-width: 350px; }
+  .btn-brew { font-size: 11px; padding: 0 14px; gap: 7px; }
+  .btn-brew .brew-tag { font-size: 11px; padding-left: 7px; }
+  .stat-grid { grid-template-columns: 1fr; }
+  .spec-row { grid-template-columns: 112px minmax(0, 1fr); }
+  .footer { flex-direction: column; align-items: flex-start; }
+  .theme-picker { margin-left: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
-  /* As foot's own: with Reduce Motion, it fades */
+  html { scroll-behavior: auto; }
   @keyframes quake-in { from { opacity: 0; } }
   @keyframes quake-out { to { opacity: 0; } }
   .desk .win, .desk-empty, .machine > * { transition: none !important; }
@@ -333,102 +1134,240 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
 </head>
 <body id="top">
 
-<header class="bar">
-  <div class="wrap bar-in">
-    <a class="brand" href="#top"><img src="favicon.svg" width="22" height="22" alt="">foot</a>
-    <nav aria-label="On this page">
-      <a href="#performance">Performance</a>
-      <a href="#sessions">Sessions</a>
-      <a href="#mac">Mac</a>
-      <a href="#control">Control</a>
-      <a href="#why">Why</a>
-      <a href="#native">Native</a>
-      <a href="#install">Install</a>
-    </nav>
-    <label class="theme" hidden><span class="theme-label">Theme</span>
-      <span class="theme-box"><select id="theme" aria-label="Theme"><option value="">Default Colors</option></select></span>
-    </label>
-    <a href="https://github.com/gobijan/foot-macos">GitHub</a>
+<nav class="nav" aria-label="Primary">
+  <a class="nav-brand" href="#top">
+    <img src="favicon.svg" width="26" height="26" alt="">
+    <span>Shoe</span>
+  </a>
+  <div class="nav-right">
+    <span class="nav-meta" id="nav-meta">v0.1.0 · macOS 14+</span>
+    <a class="nav-link nav-hide-sm" href="#performance">Benchmarks</a>
+    <a class="nav-link nav-hide-sm" href="#playground">CLI</a>
+    <a class="nav-link" href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">GitHub</a>
+    <button class="mode-btn" type="button" id="mode-toggle" aria-label="Toggle dark mode" title="Toggle dark mode">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
   </div>
+</nav>
+
+<header class="hero">
+  <h1>The persistent terminal for Mac.</h1>
+  <p class="hero-sub">Fast, native, and open source. Quit the app, close your laptop, or switch networks — your local and SSH sessions keep running.</p>
+
+  <div class="cta-row">
+    <a class="btn btn-primary" href="https://github.com/gobijan/shoe/releases/latest">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.82 1.13-1.96 1-3.1-.97.04-2.15.65-2.85 1.46-.62.71-1.16 1.87-1.01 2.99 1.08.08 2.19-.54 2.86-1.35Z"/></svg>
+      Download for Mac
+    </a>
+    <button class="btn btn-secondary btn-brew" type="button" data-copy="brew install --cask gobijan/tap/shoe">
+      <span class="brew-prompt">$</span>
+      <span class="brew-cmd">brew install --cask gobijan/tap/shoe</span>
+      <span class="brew-tag" data-copy-label>Copy</span>
+    </button>
+  </div>
+  <p class="hero-meta">Universal binary (Apple silicon &amp; Intel) · Signed &amp; notarized · MIT license · <a href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">View on GitHub</a></p>
+
+  <figure class="hero-shot">
+    <img src="splits.webp" srcset="splits-small.webp 1262w, splits.webp 2524w" sizes="(min-width: 1240px) 1240px, 96vw" width="2524" height="1468" alt="Shoe running on macOS with three native splits showing Helix, GitUI, and a file listing.">
+    <figcaption>Native splits, zero-copy rendering, and full 24-bit color — built on foot's terminal core.</figcaption>
+  </figure>
 </header>
 
-<main>
+<section class="split-band" id="sessions" aria-label="Purpose and interactive session demos">
+  <div class="stage">
+    <div class="stage-inner">
+      <div class="stage-tabs" role="tablist" aria-label="Interactive demos">
+        <button class="stage-tab" type="button" role="tab" aria-selected="true" data-tab="local">Local Sessions</button>
+        <button class="stage-tab" type="button" role="tab" aria-selected="false" data-tab="remote">SSH Remotes</button>
+        <button class="stage-tab" type="button" role="tab" aria-selected="false" data-tab="ports">Port Forwarding</button>
+        <button class="stage-tab" type="button" role="tab" aria-selected="false" data-tab="film">40s Video</button>
+      </div>
 
-<section class="wrap hero">
-  <svg class="lockup" viewBox="0 0 58 22" role="img" aria-label="foot"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="22"><stop offset="0" stop-color="#3a3a3a"/><stop offset="1" stop-color="#1e1e1e"/></linearGradient></defs><path fill="url(#g)" d="M3 0h20v1h-20zM1 1h24v1h-24zM1 2h24v1h-24zM0 3h26v1h-26zM0 4h26v1h-26zM0 5h26v1h-26zM0 6h26v1h-26zM0 7h26v1h-26zM0 8h26v1h-26zM0 9h26v1h-26zM0 10h26v1h-26zM0 11h26v1h-26zM0 12h26v1h-26zM0 13h26v1h-26zM0 14h26v1h-26zM0 15h26v1h-26zM0 16h26v1h-26zM0 17h26v1h-26zM0 18h26v1h-26zM1 19h24v1h-24zM1 20h24v1h-24zM3 21h20v1h-20z"/><path fill="#fbf1c7" d="M5 4h2v1h-2zM5 5h2v1h-2zM8 5h1v1h-1zM10 6h1v1h-1zM4 7h5v1h-5zM11 7h1v1h-1zM4 8h7v1h-7zM12 8h1v1h-1zM4 9h8v1h-8zM5 10h7v1h-7zM6 11h6v1h-6zM7 12h4v1h-4zM6 13h5v1h-5zM6 14h4v1h-4zM4 15h6v1h-6zM4 16h5v1h-5zM14 16h7v1h-7zM4 17h4v1h-4zM14 17h7v1h-7zM5 18h2v1h-2z"/><path class="word" d="M31 3h4v1h-4zM53 3h2v1h-2zM30 4h5v1h-5zM53 4h2v1h-2zM30 5h2v1h-2zM53 5h2v1h-2zM29 6h6v1h-6zM37 6h5v1h-5zM45 6h5v1h-5zM52 6h6v1h-6zM29 7h6v1h-6zM36 7h7v1h-7zM44 7h7v1h-7zM52 7h6v1h-6zM30 8h2v1h-2zM36 8h2v1h-2zM41 8h2v1h-2zM44 8h2v1h-2zM49 8h2v1h-2zM53 8h2v1h-2zM30 9h2v1h-2zM36 9h2v1h-2zM41 9h2v1h-2zM44 9h2v1h-2zM49 9h2v1h-2zM53 9h2v1h-2zM30 10h2v1h-2zM36 10h7v1h-7zM44 10h7v1h-7zM53 10h5v1h-5zM30 11h2v1h-2zM37 11h5v1h-5zM45 11h5v1h-5zM54 11h4v1h-4z"/><path class="c0" d="M29 15h3v2h-3z"/><path class="c1" d="M32 15h3v2h-3z"/><path class="c2" d="M35 15h3v2h-3z"/><path class="c3" d="M38 15h3v2h-3z"/><path class="c4" d="M41 15h3v2h-3z"/><path class="c5" d="M44 15h3v2h-3z"/><path class="c6" d="M47 15h3v2h-3z"/><path class="c7" d="M50 15h3v2h-3z"/><path class="c8" d="M29 17h3v2h-3z"/><path class="c9" d="M32 17h3v2h-3z"/><path class="c10" d="M35 17h3v2h-3z"/><path class="c11" d="M38 17h3v2h-3z"/><path class="c12" d="M41 17h3v2h-3z"/><path class="c13" d="M44 17h3v2h-3z"/><path class="c14" d="M47 17h3v2h-3z"/><path class="c15" d="M50 17h3v2h-3z"/></svg>
+      <!-- TAB 1: LOCAL SESSIONS -->
+      <div class="stage-pane" id="pane-local">
+        <div class="desk" id="demo-desk">
+          <div class="win">
+            <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span>ping 1.1.1.1</span></div>
+            <pre class="term" id="demo-term"><span><b class="prompt">~ ❯</b> ping 1.1.1.1</span><span>PING 1.1.1.1 (1.1.1.1): 56 data bytes</span><span>64 bytes from 1.1.1.1: icmp_seq=0 ttl=57 time=11.482 ms</span><span>64 bytes from 1.1.1.1: icmp_seq=1 ttl=57 time=10.219 ms</span></pre>
+          </div>
+          <p class="desk-empty" aria-hidden="true">Shoe is quit — shoed is still running in the background.</p>
+        </div>
+        <div class="socket" aria-hidden="true"></div>
+        <div class="daemon-box">
+          <b>shoed</b>
+          <span id="demo-state">1 active session · attached</span>
+          <output id="demo-last">icmp_seq=1</output>
+        </div>
+        <div class="demo-bar">
+          <button class="stage-btn" type="button" id="demo-toggle">Quit Shoe <kbd>⌘Q</kbd></button>
+          <p class="demo-caption" id="demo-note" role="status">Try quitting Shoe: the process keeps running inside shoed.</p>
+        </div>
+      </div>
 
-  <h1>The fast, lightweight terminal emulator, native on the Mac.</h1>
-  <p class="lead">foot comes from Linux, where it draws on Wayland. This port keeps its terminal core and builds the rest on AppKit, Core Animation, CoreText and kqueue. It starts in 75&nbsp;ms, does nothing while idle, and what runs in it keeps running when you quit.</p>
+      <!-- TAB 2: SSH REMOTES -->
+      <div class="stage-pane" id="pane-remote" hidden>
+        <div class="machine" id="remote-mac">
+          <p class="machine-name" id="remote-mac-name">This Mac</p>
+          <div class="win">
+            <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span><b class="badge"></b>build-1 — migrate.sh</span></div>
+            <pre class="term" id="remote-term"><span><b class="prompt">~ ❯</b> ./migrate.sh</span><span>900 batches to migrate</span><span>migrated batch 1 of 900</span><span>migrated batch 2 of 900</span></pre>
+          </div>
+        </div>
+        <div class="ssh-pipe" id="remote-link"><code>ssh build-1 shoed --bridge</code></div>
+        <div class="machine">
+          <p class="machine-name">build-1 · Linux server</p>
+          <div class="daemon-box">
+            <b>shoed</b>
+            <span>1 session: migrate.sh</span>
+            <output id="remote-last">batch 2</output>
+          </div>
+        </div>
+        <div class="demo-bar">
+          <button class="stage-btn" type="button" id="remote-toggle">Simulate sleep / Wi-Fi drop</button>
+          <p class="demo-caption" id="remote-note" role="status">Your SSH session survives lid close, Wi-Fi switches, and Mac restarts.</p>
+        </div>
+      </div>
 
-  <div class="get">
-    <div class="cmd">
-      <span class="cmd-text"><code>brew install --cask gobijan/tap/foot</code></span>
-      <button type="button" data-copy="brew install --cask gobijan/tap/foot" hidden>Copy</button>
+      <!-- TAB 3: PORT FORWARDING -->
+      <div class="stage-pane" id="pane-ports" hidden>
+        <div class="machine">
+          <p class="machine-name">This Mac</p>
+          <div class="win">
+            <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span><b class="badge"></b>build-1 — npm run dev</span></div>
+            <pre class="term short"><span><b class="prompt">~/app ❯</b> npm run dev</span><span>ready in 212 ms</span><span>Local: <u>http://localhost:3000/</u></span></pre>
+          </div>
+          <div class="socket" aria-hidden="true"></div>
+          <div class="daemon-box">
+            <b>shoed</b>
+            <span id="ports-here">attached to window</span>
+            <output id="ports-used"></output>
+          </div>
+        </div>
+        <div class="ssh-pipe" id="ports-link"><code>ssh build-1 shoed --bridge</code><span id="ports-carried"></span></div>
+        <div class="machine">
+          <p class="machine-name">build-1 · Linux server</p>
+          <div class="daemon-box">
+            <b>shoed</b>
+            <span id="ports-there">1 session: npm run dev</span>
+          </div>
+        </div>
+        <div class="demo-bar">
+          <button class="stage-btn" type="button" id="ports-toggle"><kbd>⌘</kbd> click localhost:3000</button>
+          <p class="demo-caption" id="ports-note" role="status">Click any localhost URL on a remote host — no manual ssh -L needed.</p>
+        </div>
+      </div>
+
+      <!-- TAB 4: 40S VIDEO -->
+      <div class="stage-pane stage-video" id="pane-film" hidden>
+        <video id="film" src="demo.mp4" poster="demo.webp" width="1920" height="1080" controls muted loop playsinline preload="none" aria-label="40-second recording of splits, command palette, and remote port forwarding"></video>
+        <p>40 seconds, unedited: animated splits, command palette, and forwarding a server's web and database ports to your Mac.</p>
+      </div>
     </div>
-    <a class="button" href="https://github.com/gobijan/foot-macos/releases/latest">Download foot.app</a>
   </div>
-  <p class="small dim">A universal app for Apple silicon and Intel, signed and notarized, for macOS 14 and later.<br>An unofficial port, not affiliated with upstream foot.</p>
+
+  <div class="info-panel">
+    <div class="info-panel-inner">
+      <p class="label">Purpose</p>
+      <h2>Everything tmux does, built into a real Mac app.</h2>
+      <div class="info-copy">
+        <p>Most Mac terminals either burn memory while sitting idle or kill every running job the second you quit or reboot. Reaching for tmux fixes persistence, but forces you to trade native scrolling, tabs, splits, and copy-paste for nested keybindings.</p>
+        <p>Shoe pairs <a href="https://codeberg.org/dnkl/foot" target="_blank" rel="noopener">foot</a>'s fast C terminal core with a native macOS layer and <code>shoed</code>, a tiny background session daemon. Close Shoe, install an update, or reboot your Mac — your windows, splits, scrollback, and remote SSH sessions come right back.</p>
+        <p>On remote servers, Shoe installs a single static <code>shoed</code> binary into <code>~/.local/bin</code> with no sudo required, automatically forwards <code>localhost</code> ports on demand, and lets you drop local files straight into remote shells.</p>
+      </div>
+
+      <ul class="feature-list">
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"/></svg>
+          <span>Persistent local sessions across quits &amp; updates</span>
+          <span class="muted">shoed</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 10l3 2-3 2m5 0h5"/></svg>
+          <span>Persistent SSH sessions with auto-reconnect</span>
+          <span class="muted">⇧⌘K</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <span>One-click localhost &amp; TCP port forwarding</span>
+          <span class="muted">⌘ click</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span>Drag-and-drop file &amp; screenshot upload over SSH</span>
+          <span class="muted">remote</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+          <span>Native titlebar tabs, animated splits &amp; Undo Close</span>
+          <span class="muted">⌘D · ⌘Z</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>Program status badges, Dock counts &amp; notifications</span>
+          <span class="muted">OSC 7501</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <span>Full CLI remote control &amp; coding agent skills</span>
+          <span class="muted">shoe @</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="10" rx="2"/><path d="M8 18h8"/></svg>
+          <span>System-wide drop-down Quake terminal</span>
+          <span class="muted">⌥`</span>
+        </li>
+      </ul>
+    </div>
+  </div>
 </section>
 
-<figure class="wrap shot">
-  <img src="splits.webp" srcset="splits-small.webp 1262w, splits.webp 2524w" sizes="(min-width: 1160px) 1125px, 97vw" width="2524" height="1468" alt="A foot window on macOS with three splits: the Helix editor on the left, GitUI's commit log at the top right and a shell listing files below it.">
-  <figcaption class="small">One window, three splits: Helix, GitUI and eza.</figcaption>
-</figure>
-
-<figure class="wrap film">
-  <video id="film" src="demo.mp4" poster="demo.webp" width="1920" height="1080" controls muted loop playsinline preload="none" aria-label="A recording of foot, 40 seconds, without sound: a window is split into three panes that glide into place, are moved with the keyboard and zoomed. The command palette opens a tab on a server. A web server is started there, a click on its localhost URL opens it in a browser on the Mac, and Shell > Open Port of opens the server's database port."></video>
-  <figcaption class="small">foot in 40 seconds: splits that glide into place, the command palette, and a server's ports on your Mac. Recorded as it is, without sound.</figcaption>
-</figure>
-
-<section class="sec" id="performance">
+<section class="section" id="performance">
   <div class="wrap">
-    <div class="cols">
-      <div class="prose">
-        <h2>It does nothing when you do nothing.</h2>
-        <p>An idle foot window wakes up less than once a second and uses next to no CPU. Nothing polls. The display link is paused whenever nothing changes.</p>
-        <p class="dim">Frames are drawn on the CPU with pixman, exactly like upstream foot, and reach the screen as IOSurfaces without being copied. That is what keeps it lean.</p>
+    <div class="section-head">
+      <p class="label">Performance</p>
+      <h2>Fast to open. Silent at rest.</h2>
+      <p>Shoe renders on the CPU with pixman and hands frames directly to Core Animation as zero-copy IOSurfaces. When nothing changes on screen, the display link pauses completely and nothing polls.</p>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat">
+        <div class="stat-num">75 ms</div>
+        <div class="stat-title">Startup to prompt</div>
+        <div class="stat-vs">Ghostty 155 ms<br>kitty 683 ms</div>
       </div>
-      <figure class="wake">
-        <figcaption>An idle window, over time. Each line is one wakeup, evenly spaced at the measured average.</figcaption>
-        <div class="wake-row"><span>foot</span><span class="strip" style="--gap: 213px; --tick: var(--fg); --tick-w: 2px"></span><span>0.3 / s</span></div>
-        <div class="wake-row"><span class="dim">kitty</span><span class="strip" style="--gap: 28px; --tick: var(--dim)"></span><span>2.3 / s</span></div>
-        <div class="wake-row"><span class="dim">Ghostty</span><span class="strip" style="--gap: 4px; --tick: var(--dim)"></span><span>16.2 / s</span></div>
-        <div class="scale" aria-hidden="true"><i></i><span class="small">1 second</span></div>
-      </figure>
+      <div class="stat">
+        <div class="stat-num">31 MiB</div>
+        <div class="stat-title">Idle memory</div>
+        <div class="stat-vs">Ghostty 62 MiB<br>kitty 86 MiB</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num">0.04%</div>
+        <div class="stat-title">Idle CPU</div>
+        <div class="stat-vs">kitty 0.29%<br>Ghostty 0.65%</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num">0.3 /s</div>
+        <div class="stat-title">Idle wakeups</div>
+        <div class="stat-vs">kitty 2.3 /s<br>Ghostty 16.2 /s</div>
+      </div>
     </div>
 
-    <div class="metrics">
-      <figure class="metric">
-        <figcaption>Startup, until the command runs</figcaption>
-        <dl>
-          <div class="us"><dt>foot</dt><dd style="--v: 0.11">75 ms</dd></div>
-          <div><dt>kitty</dt><dd style="--v: 1">683 ms</dd></div>
-          <div><dt>Ghostty</dt><dd style="--v: 0.227">155 ms</dd></div>
-        </dl>
-      </figure>
-      <figure class="metric">
-        <figcaption>Memory, one idle window</figcaption>
-        <dl>
-          <div class="us"><dt>foot</dt><dd style="--v: 0.36">31 MiB</dd></div>
-          <div><dt>kitty</dt><dd style="--v: 1">86 MiB</dd></div>
-          <div><dt>Ghostty</dt><dd style="--v: 0.72">62 MiB</dd></div>
-        </dl>
-      </figure>
-      <figure class="metric">
-        <figcaption>CPU, one idle window</figcaption>
-        <dl>
-          <div class="us"><dt>foot</dt><dd style="--v: 0.062">0.04 %</dd></div>
-          <div><dt>kitty</dt><dd style="--v: 0.446">0.29 %</dd></div>
-          <div><dt>Ghostty</dt><dd style="--v: 1">0.65 %</dd></div>
-        </dl>
-      </figure>
-    </div>
-
-    <div class="thru">
-      <p class="prose">Throughput is where foot isn't first. Ghostty processes output the fastest; foot is behind kitty with text, and well ahead of it when scrolling.</p>
-      <div class="table-box">
-        <table class="num">
-          <thead><tr><th scope="col">MiB/s in a 160×50 window, higher is better</th><th scope="col">foot</th><th scope="col">kitty</th><th scope="col">Ghostty</th></tr></thead>
+    <div class="bench-split">
+      <div class="bench-note">
+        <h3>Honest throughput numbers</h3>
+        <p>GPU terminals win on raw text throughput — Ghostty is the fastest at dumping large logs. Shoe stays ahead of kitty when scrolling and beats both on startup latency, memory footprint, and battery impact.</p>
+        <p class="bench-foot">Measured on an M1 Max Mac Studio (32 GB, macOS 27.0.1, 144 Hz display, Menlo 14) on Shoe's foot 1.28.0 baseline vs. kitty 0.49.2 and Ghostty 1.3.2. <a href="https://github.com/gobijan/shoe/blob/main/macos/bench/results.md" target="_blank" rel="noopener">Full results</a> and <a href="https://github.com/gobijan/shoe/blob/main/macos/bench/README.md" target="_blank" rel="noopener">methodology</a>; run <code>make bench</code> to test on your own Mac.</p>
+      </div>
+      <div class="table-wrap">
+        <table class="num-table">
+          <thead>
+            <tr>
+              <th scope="col">Throughput (MiB/s, 160×50)</th>
+              <th scope="col">Shoe</th>
+              <th scope="col">kitty</th>
+              <th scope="col">Ghostty</th>
+            </tr>
+          </thead>
           <tbody>
             <tr><th scope="row">ASCII text</th><td>90</td><td>117</td><td class="best">240</td></tr>
             <tr><th scope="row">Unicode text</th><td>62</td><td>78</td><td class="best">90</td></tr>
@@ -439,395 +1378,139 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
           </tbody>
         </table>
       </div>
-      <p class="note small">Measured on 25 October 2026 on a Mac Studio (M1 Max, 32 GB) with macOS 27.0.1 and a 3840×1600 display at 144 Hz: foot 1.28.0-macos.2, kitty 0.49.2 and Ghostty 1.3.2, each with its default configuration and Menlo 14. <a href="https://github.com/gobijan/foot-macos/blob/main/macos/bench/results.md">All results</a> and <a href="https://github.com/gobijan/foot-macos/blob/main/macos/bench/README.md">how they are measured</a> are in the repository; <code>make bench</code> measures them on your Mac.</p>
     </div>
   </div>
 </section>
 
-<section class="sec" id="sessions">
+<section class="section playground-band" id="playground">
   <div class="wrap">
-    <div class="cols">
-      <div class="prose">
-        <h2>Quit foot. What runs in it keeps running.</h2>
-        <p>Your programs don't run in the window. They run in footd, a small daemon that foot starts when it's needed, and the window only shows them. So they keep running when foot quits, crashes or is updated.</p>
-        <p class="dim">Open foot again and the windows are back where they were, with their tabs, splits and scrollback. The programs in them didn't notice. footd exits once there are no sessions left, and does nothing while idle.</p>
-      </div>
-      <div class="demo" id="demo">
-        <div class="desk">
-          <div class="win">
-            <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span>ping</span></div>
-            <pre class="term" id="demo-term"><span><b class="prompt">~ ❯</b> ping 1.1.1.1</span><span>PING 1.1.1.1 (1.1.1.1): 56 data bytes</span><span>64 bytes from 1.1.1.1: icmp_seq=0 ttl=57 time=11.482 ms</span><span>64 bytes from 1.1.1.1: icmp_seq=1 ttl=57 time=10.219 ms</span></pre>
-          </div>
-          <p class="desk-empty" aria-hidden="true">foot isn't running.</p>
-        </div>
-        <div class="socket" aria-hidden="true"></div>
-        <div class="footd">
-          <b>footd</b>
-          <span id="demo-state">1 session, shown in a window</span>
-          <output id="demo-last">icmp_seq=1</output>
-        </div>
-        <div class="demo-controls" hidden>
-          <button class="ghost" type="button" id="demo-toggle">Quit foot <kbd>⌘Q</kbd></button>
-          <p class="small" id="demo-note" role="status"></p>
-        </div>
-      </div>
+    <div class="section-head">
+      <p class="label">Control &amp; Customization</p>
+      <h2>One config file, a command palette, and a scriptable CLI.</h2>
+      <p>Every menu item, theme, setting, and remote host lives in the command palette and writes cleanly back to <code>~/.config/shoe/shoe.ini</code> — with automatic fallback to your existing <code>foot.ini</code>.</p>
     </div>
 
-    <div class="cols">
-      <div class="prose">
-        <h2>On a server, the same. All it takes is SSH.</h2>
-        <p>Shell &gt; New Window on opens a window whose session runs on another machine: a Linux server, or another Mac. foot runs <code>ssh HOST footd --bridge</code>, and footd there keeps the programs, as it does here.</p>
-        <p class="dim">Close the lid, change the Wi-Fi, get on a train: the connection is lost, the programs aren't. The window says so, foot connects again on its own, and what they wrote meanwhile is there. Restart the Mac, and the server's windows are back where they were. Over plain ssh, they would have ended with the connection.</p>
-      </div>
-      <div class="demo" id="remote">
-        <div class="machine">
-          <p class="machine-name small">This Mac</p>
-          <div class="win">
-            <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span><b class="badge"></b>build-1 — migrate.sh</span></div>
-            <pre class="term" id="remote-term"><span><b class="prompt">~ ❯</b> ./migrate.sh</span><span>900 batches to migrate</span><span>migrated batch 1 of 900</span><span>migrated batch 2 of 900</span></pre>
-          </div>
-          <div class="socket" aria-hidden="true"></div>
-          <div class="footd">
-            <b>footd</b>
-            <span>passes it on to the window</span>
-          </div>
-        </div>
-        <div class="ssh" id="remote-link"><code>ssh build-1 footd --bridge</code></div>
-        <div class="machine">
-          <p class="machine-name small">build-1, a Linux server</p>
-          <div class="footd">
-            <b>footd</b>
-            <span>1 session: migrate.sh</span>
-            <output id="remote-last">batch 2</output>
-          </div>
-        </div>
-        <div class="demo-controls" hidden>
-          <button class="ghost" type="button" id="remote-toggle">Close the lid</button>
-          <p class="small" id="remote-note" role="status"></p>
-        </div>
-      </div>
-    </div>
-
-    <div class="cols">
-      <div class="prose">
-        <h2>The server's localhost is yours, too.</h2>
-        <p>Start a web server in a window on a server, and <kbd>⌘</kbd> click the URL it prints: it opens in your browser. foot opens the port on your Mac first, and passes its connections on through the SSH connection that's already there.</p>
-        <p class="dim">Not only the web, any TCP port: Shell &gt; Open Port of lists what listens there, with the programs' names, and the one you choose is a port of this Mac. The server's database, say, for your client at <code>localhost:5432</code>. There's nothing to forward and nothing to configure: the port takes connections from this Mac only, and is closed again with the windows there.</p>
-      </div>
-      <div class="demo" id="ports">
-        <div class="machine">
-          <p class="machine-name small">This Mac</p>
-          <div class="win">
-            <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span><b class="badge"></b>build-1 — npm run dev</span></div>
-            <pre class="term short"><span><b class="prompt">~/app ❯</b> npm run dev</span><span>ready in 212 ms</span><span>Local: <u>http://localhost:3000/</u></span></pre>
-          </div>
-          <div class="socket" aria-hidden="true"></div>
-          <div class="footd">
-            <b>footd</b>
-            <span id="ports-here">listens on port 3000</span>
-            <output id="ports-used">Safari</output>
-          </div>
-        </div>
-        <div class="ssh" id="ports-link"><code>ssh build-1 footd --bridge</code><span id="ports-carried">and port 3000</span></div>
-        <div class="machine">
-          <p class="machine-name small">build-1, a Linux server</p>
-          <div class="footd">
-            <b>footd</b>
-            <span id="ports-there">connects to node, at its port 3000</span>
-          </div>
-        </div>
-        <div class="demo-controls" hidden>
-          <button class="ghost" type="button" id="ports-toggle"><kbd>⌘</kbd> click the URL</button>
-          <p class="small" id="ports-note" role="status"></p>
-        </div>
-      </div>
-    </div>
-
-    <div class="facts">
-      <div>
-        <h3>After a restart, too</h3>
-        <p>Local programs end with the Mac, what you had doesn't: windows, tabs, splits and scrollback come back with a fresh shell in each directory.</p>
-      </div>
-      <div>
-        <h3>Everything comes back</h3>
-        <p>The screen and the alternate screen, so Vim and htop are as you left them. The scrollback, wrapped lines, the cursor, colors, titles and links.</p>
-      </div>
-      <div>
-        <h3>One connection per machine</h3>
-        <p>All windows, tabs and splits on a machine share it, as do the ports you open from there, and it uses your SSH configuration, keys and agent. Shell &gt; Connections lists them all.</p>
-      </div>
-      <div>
-        <h3>Nothing to set up there</h3>
-        <p>If footd isn't on the machine yet, foot offers to install it: one static file in <code>~/.local/bin</code>, no sudo. Passwords are asked for in a window, and can stay in the Keychain.</p>
-      </div>
-      <div>
-        <h3>Drop files on a server</h3>
-        <p>Drop a file on a remote window, or paste a screenshot: foot copies it to the server and pastes its path there, so tools and agents on the server can read it directly.</p>
-      </div>
-      <div>
-        <h3>The server's browser is yours</h3>
-        <p>A program on a server that opens a web page opens it in your Mac's browser. Even pages on the server itself, like <code>localhost:3000</code>: foot opens the port for it.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="mac">
-  <div class="wrap">
-    <div class="cols">
-      <div class="prose">
-        <h2>It behaves like the Mac apps around it.</h2>
-        <p>Native tabs that drag between windows. Splits you move by their dots. Light and dark mode, Notification Center, Finder services, Secure Keyboard Entry and VoiceOver. Updates that install themselves.</p>
-        <p class="dim">And it is still foot: <code>~/.config/foot/foot.ini</code>, footclient, scrollback search, URL mode, sixel and shell integration work as upstream's.</p>
-      </div>
-      <dl class="keys">
-        <div><dt><kbd>⌘</kbd> <kbd>T</kbd></dt><dd>New tab, in the same directory</dd></div>
-        <div><dt><kbd>⌘</kbd> <kbd>D</kbd></dt><dd>Split, side by side</dd></div>
-        <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd></dt><dd>Split, stacked</dd></div>
-        <div><dt><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>→</kbd></dt><dd>Focus the split in that direction</dd></div>
-        <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>↩</kbd></dt><dd>Zoom the focused split, and back</dd></div>
-        <div><dt><kbd>⌘</kbd> <kbd>Z</kbd></dt><dd>Undo Close: reopen a split, tab or window, still running</dd></div>
-        <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>U</kbd></dt><dd>Jump to the next terminal that waits for you</dd></div>
-        <div><dt><kbd>⌃</kbd> <kbd>⇥</kbd></dt><dd>The next tab; with <kbd>⇧</kbd>, the previous one</dd></div>
-        <div><dt><kbd>⌘</kbd> <kbd>K</kbd></dt><dd>Clear, keeping what you've typed</dd></div>
-        <div><dt><kbd>⌘</kbd> <kbd>,</kbd></dt><dd>Open foot.ini in your editor</dd></div>
-        <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>,</kbd></dt><dd>Reload foot.ini, in the open windows too</dd></div>
-        <div><dt><kbd>⌘</kbd> click</dt><dd>Open a URL, a hyperlink, or a file (at its line, in your editor); a server's <code>localhost</code> URL too</dd></div>
-        <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>K</kbd></dt><dd>Connections to other machines</dd></div>
-        <div><dt><kbd>⌥</kbd> <kbd>`</kbd></dt><dd>Quake terminal, from any app</dd></div>
-      </dl>
-    </div>
-
-    <div class="facts">
-      <div>
-        <h3>Quake terminal</h3>
-        <p>A drop-down terminal that slides in over any app, full screen ones too, on every Space. Its hotkey needs no permissions.</p>
-        <button class="ghost" type="button" id="quake-show" hidden>Show it here <kbd>`</kbd></button>
-      </div>
-      <div>
-        <h3>More than 80 themes</h3>
-        <p>Catppuccin, Dracula, Gruvbox, Nord, Solarized, Tokyo Night and the rest of foot's themes are in View &gt; Theme. All windows switch right away. This page wears them too: try the Theme menu at the top.</p>
-      </div>
-      <div>
-        <h3>Tabs in the titlebar</h3>
-        <p>The tab bar is next to the window's buttons, and the titlebar has the terminal's background. Each tab shows its shortcut. <code>macos-titlebar-style=native</code> brings back macOS' own tab bar.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="control">
-  <div class="wrap">
-    <div class="cols">
-      <div class="prose">
-        <h2>Everything it does has a name, and a command line.</h2>
-        <p>The command palette finds what the menus have by typing a few letters: a split, a theme, a setting, another machine. What the menus get, the palette has.</p>
-        <p>The settings are among them. foot &gt; Settings has the options one changes now and then, to choose from: the font and its size, the cursor, opacity and blur, the padding, the bell and more. Choosing one writes its line to <code>foot.ini</code>, leaves the rest of the file as you wrote it, and reloads it in the open windows.</p>
-        <p class="dim">So the file stays what's true, and <kbd>⌘</kbd> <kbd>,</kbd> still opens it in your editor, for everything else.</p>
-      </div>
-      <div class="demo" id="palette-demo">
+    <div class="playground-grid">
+      <div id="palette-demo">
         <div class="win pal-win">
-          <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span>foot</span></div>
+          <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span>Shoe — ~/.config/shoe/shoe.ini</span></div>
           <div class="panes" id="pal-panes">
-            <pre class="term" id="pal-ini"><span><b class="prompt">~ ❯</b> grep -v '^#' ~/.config/foot/foot.ini</span><span>[main]</span><span>font=monospace:size=13</span><span>pad=8x8</span><span>[cursor]</span><span>style=block</span><span>blink=no</span><span><b class="prompt">~ ❯</b> </span></pre>
+            <pre class="term" id="pal-ini"><span><b class="prompt">~ ❯</b> grep -v '^#' ~/.config/shoe/shoe.ini</span><span>[main]</span><span>font=monospace:size=13</span><span>pad=8x8</span><span>[cursor]</span><span>style=block</span><span>blink=no</span><span><b class="prompt">~ ❯</b> </span></pre>
           </div>
           <div class="palette" id="palette">
-            <input id="pal-in" readonly placeholder="Command, setting or theme" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" role="combobox" aria-label="Command palette" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
-            <ul id="pal-list" role="listbox" aria-label="Commands"><li aria-selected="true"><span>Show Quake Terminal</span><span></span></li><li><span>Split Right</span><span>⌘D</span></li><li><span>Split Down</span><span>⇧⌘D</span></li><li><span>Theme: Default Colors</span><span></span></li><li><span>Theme: Dark: nord</span><span></span></li><li><span>Settings: Font Size: 13 pt</span><span>✓</span></li><li><span>Settings: Cursor: Block</span><span>✓</span></li><li><span>Settings: Cursor: Beam</span><span></span></li></ul>
+            <input id="pal-in" placeholder="Type beam, nord, 16 pt, split…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" role="combobox" aria-label="Command palette" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
+            <ul id="pal-list" role="listbox" aria-label="Commands"></ul>
           </div>
         </div>
-        <div class="demo-controls" hidden>
-          <button class="ghost" type="button" id="pal-show">Command Palette <kbd>⇧⌘P</kbd></button>
-          <p class="small" id="pal-note" role="status"></p>
+        <div class="play-toolbar">
+          <button class="tool-btn" type="button" id="pal-show">Command Palette <kbd>⇧⌘P</kbd></button>
+          <button class="tool-btn" type="button" id="quake-show">Quake Terminal <kbd>`</kbd></button>
+          <label class="theme-picker" id="theme-wrap" hidden>
+            <span>Theme</span>
+            <select id="theme" aria-label="Preview terminal theme">
+              <option value="">Default (Grok Night)</option>
+            </select>
+          </label>
+        </div>
+        <p class="play-status" id="pal-note" role="status">Interactive preview: try typing <code>beam</code>, <code>split</code>, or picking any of the 80+ bundled themes.</p>
+      </div>
+
+      <div class="cli-col">
+        <h3>Scriptable with <code>shoe @</code></h3>
+        <p>Open splits, wait for builds, read scrollback, report progress, or stream JSON events from any shell script — locally or inside SSH sessions.</p>
+
+        <pre class="cli-block"><span class="c-p">~ ❯</span> shoe @ launch --wait --type=split make test
+<span class="c-s">Ok: 3  Fail: 0</span>
+<span class="c-p">~ ❯</span> shoe @ get-text --match=title:tests --command-output
+<span class="c-p">~ ❯</span> shoe @ status done "All checks passed"
+<span class="c-p">~ ❯</span> shoe @ run Settings: Cursor: Beam</pre>
+
+        <div class="sub-block">
+          <h3>Ready for coding agents</h3>
+          <p>Use <strong>Shoe › Set Up Shoe for Agents…</strong> to install a lightweight skill for Claude Code, Codex, opencode, or Pi. Agents can spawn background servers, watch tests in splits, report blocked states via OSC 7501, and never steal your focus.</p>
         </div>
       </div>
     </div>
+  </div>
+</section>
 
-    <div class="cols">
-      <div class="prose">
-        <p><code>foot @</code> runs the same commands from a script, the settings too. It opens windows, tabs and splits, waits for commands to exit, types into terminals, reads what they show and streams events as JSON.</p>
-        <p>Coding agents use it the same way. foot &gt; Set Up foot for Agents gives Claude Code, Codex, opencode and Pi a skill so they can run tests, servers and other agents in splits next to them. In remote windows, <code>foot @</code> works on the server too.</p>
-        <p class="dim">zsh, bash and fish mark their prompts without anything in your startup files. That's what jumping from prompt to prompt, copying a command's output and the notification for a long build go by.</p>
-        <dl class="keys">
-          <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>P</kbd></dt><dd>Command palette</dd></div>
-          <div><dt><kbd>⌘</kbd> <kbd>↑</kbd></dt><dd>Jump to the previous prompt</dd></div>
-          <div><dt><kbd>⌘</kbd> <kbd>↓</kbd></dt><dd>And to the next one</dd></div>
-          <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>O</kbd></dt><dd>Open a URL, or a file, on the screen</dd></div>
-          <div><dt><kbd>⌥</kbd> click</dt><dd>Move the cursor there, at the prompt</dd></div>
-          <div><dt><kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>H</kbd></dt><dd>The scrollback, in a pager</dd></div>
-          <div><dt><kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>G</kbd></dt><dd>And the last command's output</dd></div>
+<section class="section" id="specs">
+  <div class="wrap">
+    <div class="specs-grid">
+      <div class="spec-col">
+        <p class="label">Architecture</p>
+        <h3>Native macOS stack, zero bloat.</h3>
+        <p>Written in C and Objective-C with no Electron, no X11/Wayland shim, and no external runtime. Upstream foot is merged weekly.</p>
+        <dl class="spec-list">
+          <div class="spec-row"><dt>Terminal core</dt><dd>Upstream foot (VT parser, grid, sixel, search, URL mode)</dd></div>
+          <div class="spec-row"><dt>Windows &amp; UI</dt><dd>AppKit, native tabs, VoiceOver, Secure Keyboard Entry</dd></div>
+          <div class="spec-row"><dt>Rendering</dt><dd>CPU pixman + zero-copy IOSurface / CALayer</dd></div>
+          <div class="spec-row"><dt>Frame pacing</dt><dd>CADisplayLink (paused when idle or hidden)</dd></div>
+          <div class="spec-row"><dt>Event loop</dt><dd>kqueue integrated directly with NSRunLoop</dd></div>
+          <div class="spec-row"><dt>Text &amp; fonts</dt><dd>CoreText + automatic Nerd Font fallback</dd></div>
+          <div class="spec-row"><dt>Sessions</dt><dd><code>shoed</code> in plain C (macOS + static Linux x86_64/arm64)</dd></div>
+          <div class="spec-row"><dt>Updates</dt><dd>Built-in Sparkle auto-updates &amp; Homebrew cask</dd></div>
         </dl>
       </div>
-      <div class="win">
-        <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span>foot @</span></div>
-        <pre class="term"><span><b class="prompt">~ ❯</b> foot @ launch --type=split nvim</span><span>2</span><span><b class="prompt">~ ❯</b> foot @ launch --type=tab --title=tests</span><span>3</span><span><b class="prompt">~ ❯</b> foot @ send-text --match=title:tests 'make test\r'</span><span><b class="prompt">~ ❯</b> foot @ get-text --match=title:tests --command-output</span><span>Ok:                 3</span><span>Fail:               0</span><span><b class="prompt">~ ❯</b> foot @ run Settings: Cursor: Beam</span><span><b class="prompt">~ ❯</b></span></pre>
-      </div>
-    </div>
 
-    <div class="facts">
-      <div>
-        <h3>Who waits for you</h3>
-        <p>Programs report their status (OSC 7501, OSC 9;4, or <code>foot @ status</code>): tabs show progress, a waiting dot, a check mark or a failure, the Dock counts unread terminals, and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>U</kbd> jumps to the next one.</p>
-      </div>
-      <div>
-        <h3>Told when it's done, even when quit</h3>
-        <p><code>macos-notify-on-command-finish=10</code> notifies you when a long command ends in a background terminal. Quit foot while an agent works and notifications still arrive; clicking one opens foot at that session.</p>
-      </div>
-      <div>
-        <h3>Closed the wrong one?</h3>
-        <p><kbd>⌘</kbd> <kbd>Z</kbd> reopens the split, tab or window you just closed, right where it was, with what ran in it still running.</p>
-      </div>
-      <div>
-        <h3>Your keys</h3>
-        <p>foot &gt; Change a Shortcut… lets you pick any command, theme, setting or server and press its new shortcut. Saved to <code>foot.ini</code>.</p>
-      </div>
-      <div>
-        <h3>One keyboard, all splits</h3>
-        <p>Window &gt; Send Input to All Splits sends what you type or paste to every split of the window: the same command on several machines at once.</p>
-      </div>
-      <div>
-        <h3>Titles and blur</h3>
-        <p>View &gt; Change Title names a terminal, whatever runs in it. <code>blur=yes</code> blurs what's behind a transparent window.</p>
-      </div>
-      <div>
-        <h3>Hints</h3>
-        <p>Paths, git hashes, IP addresses, lines and words on the screen get labels, as URLs do. Type one to copy it, in upper case to type it into the terminal too. No mouse.</p>
-      </div>
-      <div>
-        <h3>The scrollback, in a pager</h3>
-        <p>Everything the terminal has shown, or what the last command printed, opens in <code>less</code> in a window of its own: to search it, or to read on while the terminal goes on.</p>
-      </div>
-      <div>
-        <h3>Scriptable &amp; waitable</h3>
-        <p><code>--match</code> picks terminals by title, directory, program or status. <code>foot @ launch --wait --type=split make test</code> runs in a split and returns its exit status so a script or agent can continue.</p>
+      <div class="spec-col">
+        <p class="label">Keyboard</p>
+        <h3>Mac shortcuts out of the box.</h3>
+        <p>Every shortcut is customizable in <strong>Shoe › Change a Shortcut…</strong> and stored in <code>shoe.ini</code>.</p>
+        <dl class="spec-list">
+          <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>T</kbd></dt><dd>New tab in the current directory</dd></div>
+          <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>D</kbd> / <kbd>⇧⌘D</kbd></dt><dd>Split right or split down</dd></div>
+          <div class="spec-row"><dt><kbd>⌥⌘</kbd> <kbd>→</kbd></dt><dd>Move focus between splits</dd></div>
+          <div class="spec-row"><dt><kbd>⇧⌘↩</kbd></dt><dd>Zoom focused split and back</dd></div>
+          <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>Z</kbd></dt><dd>Undo Close — reopen a closed pane still running</dd></div>
+          <div class="spec-row"><dt><kbd>⇧⌘P</kbd></dt><dd>Open Command Palette</dd></div>
+          <div class="spec-row"><dt><kbd>⇧⌘K</kbd></dt><dd>Manage SSH connections &amp; forwarded ports</dd></div>
+          <div class="spec-row"><dt><kbd>⇧⌘U</kbd></dt><dd>Jump to next waiting or finished terminal</dd></div>
+          <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>,</kbd> / <kbd>⇧⌘,</kbd></dt><dd>Edit or live-reload <code>shoe.ini</code></dd></div>
+          <div class="spec-row"><dt><kbd>⌥</kbd> <kbd>`</kbd></dt><dd>Toggle global Quake terminal from any app</dd></div>
+        </dl>
       </div>
     </div>
   </div>
 </section>
 
-<section class="sec" id="why">
-  <div class="wrap">
-    <div class="prose">
-      <h2>Why foot, and when not.</h2>
-      <p>The Mac has good terminals. foot is the one to pick if you want a small one: it starts at once, does nothing while idle, and keeps what runs in it running, on your Mac and on your servers.</p>
-      <p class="dim">It is not the one with the most features, and not the fastest at everything. This is how it differs from the others, and when they are the better choice.</p>
-    </div>
-
-    <div class="facts two">
-      <div>
-        <h3>foot or Apple's Terminal</h3>
-        <p>Terminal is already there, and since macOS 26 it has 24-bit color. foot adds what it leaves out: splits with a shell each, sessions that outlive the application, windows on your servers and their ports on your Mac, a command palette, a drop-down terminal, sixel images, and a configuration that is one text file.</p>
-        <p>Stay with Terminal if you open one now and then, and don't want another application for it.</p>
-      </div>
-      <div>
-        <h3>foot or iTerm2</h3>
-        <p>iTerm2 has the most features of all. It keeps your jobs too when it crashes or is updated; quit it and they end, unless you change an advanced setting, and on a server it needs tmux there. foot keeps them through quits, crashes and updates, and brings what it needs to the server itself: one file. After a Mac restart, local windows come back with their scrollback and fresh shells, and server sessions keep running.</p>
-        <p>Stay with iTerm2 if you use what only it has: triggers, automatic profile switching, its Python API.</p>
-      </div>
-      <div>
-        <h3>foot or Ghostty</h3>
-        <p>Ghostty is native on the Mac as well, draws on the GPU, and processes output the fastest: the numbers are <a href="#performance">above</a>. foot draws on the CPU, starts in half the time, uses half the memory and wakes up fifty times less often while idle. Ghostty brings back your windows and tabs; in foot, what ran in them is still running.</p>
-        <p>Stay with Ghostty if throughput matters most to you, or if you want ligatures or the kitty graphics protocol. foot has neither.</p>
-      </div>
-      <div>
-        <h3>foot or kitty</h3>
-        <p>Much of what terminals share today comes from kitty: its keyboard protocol, which foot speaks, and <code>kitty @</code>, which <code>foot @</code> is modeled on. kitty draws its own tabs and windows, the same on every system; foot uses the Mac's, and starts in 75 ms where kitty takes 683. Quit kitty and what runs in it ends.</p>
-        <p>Stay with kitty if you rely on its kittens, its graphics protocol or ligatures.</p>
-      </div>
-      <div>
-        <h3>foot or WezTerm</h3>
-        <p>WezTerm comes closest to foot's sessions: its multiplexer keeps them too, also over SSH, if WezTerm is installed on the server. foot installs footd there itself, without sudo, and opens the server's ports on your Mac with a click. WezTerm is configured in Lua and runs on Windows too; foot is an .ini file and a Mac application.</p>
-        <p>Stay with WezTerm if you want to program your terminal, or use the same one on Windows.</p>
-      </div>
-      <div>
-        <h3>foot or tmux</h3>
-        <p>tmux is what foot's sessions replace for most. It keeps programs running, but the scrollback, the splits, the selection and the keys in it are tmux's. With footd they are the Mac's: native tabs and splits, the trackpad, the clipboard, and nothing to start first.</p>
-        <p>Keep tmux, in foot too, if you attach to a session from several machines or share it. footd's sessions are for foot on your Mac.</p>
-      </div>
-    </div>
-    <p class="note small">As of November 2026: Ghostty 1.4, kitty 0.50, and the documentation of iTerm2 and WezTerm. The numbers are those of the benchmark above, against kitty 0.49.2 and Ghostty 1.3.2. Something wrong or out of date? <a href="https://github.com/gobijan/foot-macos/issues">Please say so.</a></p>
-  </div>
-</section>
-
-<section class="sec" id="native">
-  <div class="wrap">
-    <div class="prose">
-      <h2>foot's terminal core. The Mac's platform layer.</h2>
-      <p>The VT parser, grid, sixel, search and URL mode are upstream foot's, unchanged. Only the platform layer is new, and it is native: no Wayland compositor, no X11, no emulation.</p>
-    </div>
-    <table class="diff">
-      <thead><tr><th scope="col"></th><th scope="col">Upstream, on Linux</th><th scope="col">On macOS</th></tr></thead>
-      <tbody>
-        <tr><th scope="row">Windows, input</th><td>Wayland</td><td>AppKit</td></tr>
-        <tr><th scope="row">Presentation</th><td>wl_shm buffers</td><td>IOSurfaces as CALayer contents, zero copy</td></tr>
-        <tr><th scope="row">Frame pacing</th><td>frame callbacks</td><td>CADisplayLink, paused when idle or hidden</td></tr>
-        <tr><th scope="row">Event loop</th><td>epoll</td><td>kqueue, integrated with the main run loop</td></tr>
-        <tr><th scope="row">Fonts</th><td>fcft on fontconfig, FreeType, HarfBuzz</td><td>the fcft API, implemented on CoreText</td></tr>
-        <tr><th scope="row">Keyboard</th><td>xkbcommon keymap from the compositor</td><td>xkbcommon keymap generated from the macOS layout</td></tr>
-        <tr><th scope="row">Input methods</th><td>text-input-v3</td><td>NSTextInputClient: dead keys, IMEs</td></tr>
-        <tr><th scope="row">Clipboard</th><td>Wayland data devices</td><td>NSPasteboard</td></tr>
-      </tbody>
-    </table>
-    <p class="note small">pixman, utf8proc and xkbcommon are built from source and linked statically: the binary only depends on system frameworks. Upstream foot is merged every week.</p>
-  </div>
-</section>
-
-<section class="sec" id="install">
-  <div class="wrap cols">
+<footer class="footer">
+  <div class="footer-brand">
+    <img src="apple-touch-icon.png" width="68" height="68" alt="Shoe app icon">
     <div>
-      <h2>Install foot</h2>
-      <ul class="steps">
-        <li>
-          <p>With <a href="https://brew.sh">Homebrew</a>, which also puts <code>foot</code> and <code>footclient</code> in your <code>$PATH</code>:</p>
-          <div class="cmd">
-            <span class="cmd-text"><code>brew install --cask gobijan/tap/foot</code></span>
-            <button type="button" data-copy="brew install --cask gobijan/tap/foot" hidden>Copy</button>
-          </div>
-        </li>
-        <li>
-          <p>Or download the zip from the <a href="https://github.com/gobijan/foot-macos/releases/latest">latest release</a> and move foot.app to Applications. It updates itself from then on.</p>
-        </li>
-        <li>
-          <p>Or build it, with Xcode's command line tools and <code>make deps</code>:</p>
-          <div class="cmd">
-            <span class="cmd-text"><code>make install</code></span>
-            <button type="button" data-copy="make install" hidden>Copy</button>
-          </div>
-        </li>
-      </ul>
-      <p class="note small">A work in progress: usable day to day, but expect rough edges. Please report bugs <a href="https://github.com/gobijan/foot-macos/issues">on GitHub</a>, not upstream.</p>
-    </div>
-    <div class="sponsor prose">
-      <h3>Supporting the port</h3>
-      <p class="dim">The port is a lot of ongoing work: the native platform layer, signed and notarized releases, automatic updates, the Homebrew cask, and keeping up with upstream foot every week. If you use foot on your Mac, please consider sponsoring its development.</p>
-      <p class="small dim">Sponsorships go to the macOS port, not to upstream foot.</p>
-      <a class="button" href="https://github.com/sponsors/gobijan">Sponsor on GitHub</a>
+      <span class="footer-brand-name">Shoe</span>
+      <span class="footer-brand-tag">Free, open source, native on macOS.</span>
     </div>
   </div>
-</section>
-
-</main>
-
-<footer>
-  <div class="wrap small">
-    <p>foot is written by <a href="https://codeberg.org/dnkl">Daniel Eklöf</a> and contributors. The macOS port is developed and maintained by <a href="https://github.com/gobijan">Bijan Rahnema</a>; it is unofficial, and not affiliated with upstream foot. The app icon is based on foot's logo, designed by <a href="https://codeberg.org/Ordoviz">Ordoviz</a>. MIT licensed, like upstream foot.</p>
-    <nav aria-label="Project">
-      <a href="https://github.com/gobijan/foot-macos">Source</a>
-      <a href="https://github.com/gobijan/foot-macos/releases">Releases</a>
-      <a href="https://github.com/gobijan/foot-macos/issues">Issues</a>
-      <a href="https://github.com/gobijan/foot-macos/blob/main/.github/CONTRIBUTING.md">Contributing</a>
-      <a href="https://codeberg.org/dnkl/foot">Upstream foot</a>
-      <a href="https://screenisland.com/imprint/">Imprint</a>
-      <a href="https://screenisland.com/privacy/">Privacy</a>
-    </nav>
+  <div class="footer-actions">
+    <a class="btn btn-primary" href="https://github.com/gobijan/shoe/releases/latest">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.82 1.13-1.96 1-3.1-.97.04-2.15.65-2.85 1.46-.62.71-1.16 1.87-1.01 2.99 1.08.08 2.19-.54 2.86-1.35Z"/></svg>
+      Download for Mac
+    </a>
+    <a class="btn btn-secondary" href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">View on GitHub</a>
+    <a class="btn btn-secondary" href="https://github.com/sponsors/gobijan" target="_blank" rel="noopener">Sponsor</a>
   </div>
 </footer>
+
+<div class="legal">
+  <div class="legal-in">
+    <p>Built by <a href="https://github.com/gobijan" target="_blank" rel="noopener">Bijan Rahnema</a> on <a href="https://codeberg.org/dnkl/foot" target="_blank" rel="noopener">foot</a> by <a href="https://codeberg.org/dnkl" target="_blank" rel="noopener">Daniel Eklöf</a> and contributors. Independent project, MIT licensed.</p>
+    <nav class="legal-nav" aria-label="Footer">
+      <a href="https://github.com/gobijan/shoe/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/gobijan/shoe/issues" target="_blank" rel="noopener">Issues</a>
+      <a href="https://github.com/gobijan/shoe/blob/main/.github/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a>
+      <a href="https://codeberg.org/dnkl/foot" target="_blank" rel="noopener">Upstream foot</a>
+      <a href="https://screenisland.com/imprint/" target="_blank" rel="noopener">Imprint</a>
+      <a href="https://screenisland.com/privacy/" target="_blank" rel="noopener">Privacy</a>
+    </nav>
+  </div>
+</div>
 
 <dialog id="quake" aria-label="Quake terminal">
   <div class="quake-term">
     <div id="quake-out"></div>
     <form class="quake-line" id="quake-form">
-      <label class="prompt" for="quake-in"><b>~ ❯</b></label>
+      <label for="quake-in">~ ❯</label>
       <input id="quake-in" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Command">
     </form>
   </div>
@@ -837,59 +1520,64 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
 <script>
 (() => {
   const root = document.documentElement;
-  const $ = (selector) => document.querySelector(selector);
+  const $ = (s) => document.querySelector(s);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-  // -- The film: it plays while it's seen (not with Reduce Motion: its controls then) --
+  // -- Light / Dark page mode toggle ---------------------------------------
+  const modeBtn = $('#mode-toggle');
+  const sunSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>';
+  const moonSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
+  function syncModeUI() {
+    const isDark = root.getAttribute('data-mode') === 'dark';
+    modeBtn.innerHTML = isDark ? sunSvg : moonSvg;
+    modeBtn.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.content = isDark ? '#080809' : '#ffffff';
+  }
+  syncModeUI();
+  modeBtn.addEventListener('click', () => {
+    const next = root.getAttribute('data-mode') === 'dark' ? 'light' : 'dark';
+    if (next === 'dark') root.setAttribute('data-mode', 'dark');
+    else root.removeAttribute('data-mode');
+    try { localStorage.setItem('shoe-site-mode', next); } catch (e) {}
+    syncModeUI();
+  });
+
+  // -- Copy brew command pill ----------------------------------------------
+  for (const btn of document.querySelectorAll('[data-copy]')) {
+    btn.addEventListener('click', async () => {
+      const label = btn.querySelector('[data-copy-label]') || btn;
+      const orig = label.textContent;
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copy);
+        label.textContent = 'Copied';
+      } catch (e) {
+        label.textContent = 'Failed';
+      }
+      setTimeout(() => { label.textContent = orig; }, 1600);
+    });
+  }
+
+  // -- Stage tabs (Local / SSH / Ports / Film) -----------------------------
+  const stageTabs = [...document.querySelectorAll('.stage-tab')];
   const film = $('#film');
-  if (film && 'IntersectionObserver' in window) {
-    new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !reducedMotion.matches)
-        film.play().catch(() => {});
-      else
-        film.pause();
-    }, { threshold: 0.5 }).observe(film);
-  }
+  stageTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.tab;
+      stageTabs.forEach((t) => t.setAttribute('aria-selected', t === tab ? 'true' : 'false'));
+      document.querySelectorAll('.stage-pane').forEach((p) => {
+        p.hidden = p.id !== 'pane-' + target;
+      });
+      if (film) {
+        if (target === 'film' && !reducedMotion.matches) film.play().catch(() => {});
+        else film.pause();
+      }
+    });
+  });
 
-  // -- Themes: View > Theme ----------------------------------------------
-  // themes.js has each theme's colors, in this order
-  const COLORS = ['bg', 'fg',
-    'r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7',
-    'b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7',
-    'sel-bg', 'sel-fg', 'cursor'];
-  const themes = window.FOOT_THEMES || {};
-  const names = Object.keys(themes).sort();
-  const dark = matchMedia('(prefers-color-scheme: dark)');
-  const select = $('#theme');
-  let theme = '';
-  let themeChanged = () => {};  // The command palette's window shows foot.ini
-  let showQuake = null;         // What the palette's Show Quake Terminal does
-
-  function applyTheme(name) {
-    theme = themes[name] ? name : '';
-    const variants = themes[theme];
-    // A theme with dark and light colors follows the system, as in foot
-    const colors = variants && (dark.matches ? variants.d || variants.l : variants.l || variants.d);
-    root.removeAttribute('style');
-    if (colors) {
-      COLORS.forEach((color, i) => root.style.setProperty('--' + color, '#' + colors.substr(i * 6, 6)));
-      const [r, g, b] = [0, 2, 4].map((i) => parseInt(colors.substr(i, 2), 16));
-      root.style.colorScheme = 0.2126 * r + 0.7152 * g + 0.0722 * b > 128 ? 'light' : 'dark';
-    }
-    // The browser's toolbar, like foot's titlebar, has the background's color
-    const background = getComputedStyle(root).getPropertyValue('--bg').trim();
-    document.querySelectorAll('meta[name=theme-color]').forEach((meta) => { meta.content = background; });
-    select.value = theme;
-    try {
-      if (theme) localStorage.setItem('foot-theme', JSON.stringify({ name: theme, css: root.style.cssText }));
-      else localStorage.removeItem('foot-theme');
-    } catch (e) {}
-    themeChanged();
-  }
-
-  // Once a second, but only while it's on screen; with Reduce Motion,
-  // only when a button is pressed
-  function everySecondWhileVisible(element, render) {
+  // -- Terminal helpers ----------------------------------------------------
+  function everySecondWhileVisible(el, render) {
     let timer = 0, visible = false;
     const tick = () => {
       const on = visible && !document.hidden;
@@ -900,99 +1588,47 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
     new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
       tick();
-    }).observe(element);
+    }).observe(el);
     document.addEventListener('visibilitychange', tick);
   }
-
-  const promptMark = () => {
-    const mark = document.createElement('b');
-    mark.className = 'prompt';
-    mark.textContent = '~ ❯';
-    return mark;
+  const termLine = (text, cls) => {
+    const s = document.createElement('span');
+    s.textContent = text;
+    if (cls) s.className = cls;
+    return s;
   };
-  const termLine = (text, className) => {
-    const span = document.createElement('span');
-    span.textContent = text;
-    if (className) span.className = className;
-    return span;
-  };
-  const promptLine = (command) => {
-    const span = termLine(' ' + command);
-    span.prepend(promptMark());
-    return span;
+  const promptLine = (cmd) => {
+    const s = termLine(' ' + cmd);
+    const b = document.createElement('b');
+    b.className = 'prompt';
+    b.textContent = '~ ❯';
+    s.prepend(b);
+    return s;
   };
 
-  if (names.length) {
-    const groups = [['Dark', (t) => t.d && !t.l], ['Light', (t) => t.l && !t.d], ['Dark and Light', (t) => t.d && t.l]];
-    for (const [label, belongs] of groups) {
-      const group = document.createElement('optgroup');
-      group.label = label;
-      for (const name of names) if (belongs(themes[name])) group.append(new Option(name, name));
-      select.append(group);
-    }
-    select.closest('label').hidden = false;
-    select.addEventListener('change', () => applyTheme(select.value));
-    dark.addEventListener('change', () => applyTheme(theme));
-    let saved = '';
-    try { saved = (JSON.parse(localStorage.getItem('foot-theme')) || {}).name || ''; } catch (e) {}
-    applyTheme(saved);
-  }
-
-  // -- Copy buttons --------------------------------------------------------
-  if (navigator.clipboard) {
-    for (const button of document.querySelectorAll('[data-copy]')) {
-      button.hidden = false;
-      button.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(button.dataset.copy);
-          button.textContent = 'Copied';
-        } catch (e) {
-          button.textContent = 'Not copied';
-        }
-        setTimeout(() => { button.textContent = 'Copy'; }, 1600);
-      });
-    }
-  }
-
-  // -- Sessions: ping runs in footd; quitting foot only closes the window --
-  const demo = $('#demo');
-  if (demo) {
-    const desk = demo.querySelector('.desk');
-    const term = $('#demo-term'), state = $('#demo-state'), last = $('#demo-last');
+  // -- Demo 1: Local session persistence -----------------------------------
+  const localPane = $('#pane-local');
+  if (localPane) {
+    const desk = $('#demo-desk'), term = $('#demo-term');
+    const state = $('#demo-state'), last = $('#demo-last');
     const toggle = $('#demo-toggle'), note = $('#demo-note');
-    const ROWS = 10, COUNT = 900;
-    const started = Date.now() - 2500;
-    let running = true;        // foot is
-    let lateFrom = -1, lateTo = -1;  // Arrived while foot wasn't running
-    let quitAt = 0;
-
+    const ROWS = 9, COUNT = 900, started = Date.now() - 2500;
+    let running = true, lateFrom = -1, lateTo = -1, quitAt = 0;
     const seq = () => Math.min(COUNT - 1, Math.floor((Date.now() - started) / 1000));
-    const line = (text, late) => {
-      const span = document.createElement('span');
-      span.textContent = text;
-      if (late) span.className = 'late';
-      return span;
-    };
 
-    function render() {
+    function renderLocal() {
       const now = seq();
       last.textContent = 'icmp_seq=' + now;
       if (!running) return;
-      let lines = [];
+      const lines = [];
       if (now < ROWS) {
-        const command = line(' ping 1.1.1.1');
-        const prompt = document.createElement('b');
-        prompt.className = 'prompt';
-        prompt.textContent = '~ ❯';
-        command.prepend(prompt);
-        lines.push(command, line('PING 1.1.1.1 (1.1.1.1): 56 data bytes'));
+        lines.push(promptLine('ping 1.1.1.1'), termLine('PING 1.1.1.1 (1.1.1.1): 56 data bytes'));
       }
       for (let i = Math.max(0, now - ROWS + 1); i <= now; i++) {
-        const time = (9 + (i * 7919) % 6131 / 1000).toFixed(3);
-        lines.push(line(`64 bytes from 1.1.1.1: icmp_seq=${i} ttl=57 time=${time} ms`, i > lateFrom && i <= lateTo));
+        const ms = (9 + (i * 7919) % 6131 / 1000).toFixed(3);
+        lines.push(termLine(`64 bytes from 1.1.1.1: icmp_seq=${i} ttl=57 time=${ms} ms`, i > lateFrom && i <= lateTo ? 'late' : ''));
       }
       term.replaceChildren(...lines.slice(-ROWS));
-      term.scrollTop = term.scrollHeight;
     }
 
     toggle.addEventListener('click', () => {
@@ -1001,211 +1637,209 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       if (running) {
         lateFrom = quitAt;
         lateTo = seq();
-        const count = lateTo - lateFrom;
-        note.textContent = count > 0
-          ? `ping wrote ${count} ${count === 1 ? 'line' : 'lines'} while foot wasn't running. ${count === 1 ? "It's" : "They're"} there.`
-          : 'Back, as it was.';
-        state.textContent = '1 session, shown in a window';
-        toggle.firstChild.textContent = 'Quit foot ';
-        toggle.lastElementChild.hidden = false;
+        const n = lateTo - lateFrom;
+        note.textContent = n > 0
+          ? `Reattached. ping wrote ${n} ${n === 1 ? 'line' : 'lines'} while Shoe was closed.`
+          : 'Reattached right where you left off.';
+        state.textContent = '1 active session · attached';
+        toggle.innerHTML = 'Quit Shoe <kbd>⌘Q</kbd>';
       } else {
         quitAt = seq();
-        note.textContent = 'The window is gone. ping is still running.';
-        state.textContent = '1 session, no window';
-        toggle.firstChild.textContent = 'Open foot';
-        toggle.lastElementChild.hidden = true;
+        note.textContent = 'Window closed — ping is still running inside shoed.';
+        state.textContent = '1 active session · detached';
+        toggle.textContent = 'Reopen Shoe';
       }
-      render();
+      renderLocal();
     });
-    toggle.parentElement.hidden = false;
-
-    // ping writes a line a second
-    everySecondWhileVisible(demo, render);
+    everySecondWhileVisible(localPane, renderLocal);
   }
 
-  // -- Sessions on another machine: migrate.sh runs in footd on build-1; ---
-  // -- the Mac sleeps, the connection is lost, foot connects again ---------
-  const remote = $('#remote');
-  if (remote) {
-    const mac = remote.querySelector('.machine'), macName = mac.querySelector('.machine-name');
+  // -- Demo 2: SSH Remote session ------------------------------------------
+  const remotePane = $('#pane-remote');
+  if (remotePane) {
+    const mac = $('#remote-mac'), macName = $('#remote-mac-name');
     const term = $('#remote-term'), link = $('#remote-link'), last = $('#remote-last');
     const toggle = $('#remote-toggle'), note = $('#remote-note');
-    const ROWS = 10, COUNT = 900;
-    const started = Date.now() - 2500;
-    let state = 'connected';         // Or 'asleep', 'connecting'
-    let lateFrom = 0, lateTo = 0;    // Ran while the connection was lost
-    let sleptAt = 0;
-
+    const ROWS = 9, COUNT = 900, started = Date.now() - 2500;
+    let st = 'connected', lateFrom = 0, lateTo = 0, sleptAt = 0;
     const batch = () => Math.min(COUNT, 1 + Math.floor((Date.now() - started) / 1000));
 
-    function render() {
+    function renderRemote() {
       const now = batch();
       last.textContent = 'batch ' + now;
-
-      // The window has what footd on build-1 sent: nothing since the Mac sleeps
-      const shown = state === 'connected' ? now : sleptAt;
+      const shown = st === 'connected' ? now : sleptAt;
       const lines = [promptLine('./migrate.sh'), termLine(COUNT + ' batches to migrate')];
-      for (let i = Math.max(1, shown - ROWS + 1); i <= shown; i++)
+      for (let i = Math.max(1, shown - ROWS + 1); i <= shown; i++) {
         lines.push(termLine(`migrated batch ${i} of ${COUNT}`, i > lateFrom && i <= lateTo ? 'late' : ''));
-      if (state === 'connecting')
-        lines.push(termLine('the connection to build-1 is lost; connecting again…', 'said'));
+      }
+      if (st === 'connecting') lines.push(termLine('connection lost — reconnecting to build-1…', 'said'));
       term.replaceChildren(...lines.slice(-ROWS));
-
-      mac.classList.toggle('asleep', state === 'asleep');
-      macName.textContent = state === 'asleep' ? 'This Mac, asleep' : 'This Mac';
-      link.classList.toggle('lost', state !== 'connected');
-      link.replaceChildren(state === 'connected'
-        ? Object.assign(document.createElement('code'), { textContent: 'ssh build-1 footd --bridge' })
-        : state === 'asleep' ? 'no connection' : 'connecting again…');
+      mac.classList.toggle('asleep', st === 'asleep');
+      macName.textContent = st === 'asleep' ? 'This Mac · offline' : 'This Mac';
+      link.classList.toggle('lost', st !== 'connected');
+      link.innerHTML = st === 'connected'
+        ? '<code>ssh build-1 shoed --bridge</code>'
+        : st === 'asleep' ? 'connection dropped' : 'reconnecting…';
     }
 
     toggle.addEventListener('click', () => {
-      if (state === 'connected') {
-        state = 'asleep';
+      if (st === 'connected') {
+        st = 'asleep';
         sleptAt = batch();
-        note.textContent = 'The Mac sleeps. migrate.sh doesn\'t: it runs in footd on build-1.';
-        toggle.textContent = 'Open the lid';
-      } else if (state === 'asleep') {
-        // foot connects again after a second
-        state = 'connecting';
-        note.textContent = 'Awake. The window says what happened, and foot connects again.';
+        note.textContent = 'Mac is offline, but migrate.sh keeps running inside shoed on build-1.';
+        toggle.textContent = 'Wake Mac & reconnect';
+      } else if (st === 'asleep') {
+        st = 'connecting';
+        note.textContent = 'Back online — Shoe automatically reattaches to build-1.';
         toggle.disabled = true;
         setTimeout(() => {
-          state = 'connected';
+          st = 'connected';
           lateFrom = sleptAt;
           lateTo = batch();
-          const count = lateTo - lateFrom;
-          note.textContent = count > 0
-            ? `Connected. migrate.sh did ${count} ${count === 1 ? 'batch' : 'batches'} while the Mac slept. ${count === 1 ? "It's" : "They're"} there.`
-            : 'Connected, as it was.';
-          toggle.textContent = 'Close the lid';
+          const n = lateTo - lateFrom;
+          note.textContent = n > 0
+            ? `Reconnected. ${n} ${n === 1 ? 'batch' : 'batches'} completed while offline.`
+            : 'Reconnected without dropping state.';
+          toggle.textContent = 'Simulate sleep / Wi-Fi drop';
           toggle.disabled = false;
-          render();
-        }, 1400);
+          renderRemote();
+        }, 1200);
       }
-      render();
+      renderRemote();
     });
-    toggle.parentElement.hidden = false;
-
-    everySecondWhileVisible(remote, render);
+    everySecondWhileVisible(remotePane, renderRemote);
   }
 
-  // -- A server's ports: the dev server's URL is clicked, then the --------
-  // -- database is chosen in Shell > Open Port of ---------------------------
-  const ports = $('#ports');
-  if (ports) {
+  // -- Demo 3: Zero-config port forwarding ---------------------------------
+  const portsPane = $('#pane-ports');
+  if (portsPane) {
     const here = $('#ports-here'), used = $('#ports-used'), carried = $('#ports-carried');
     const there = $('#ports-there'), toggle = $('#ports-toggle'), note = $('#ports-note');
-    const key = toggle.firstElementChild;   // ⌘
-    const states = [
+    const steps = [
       {
-        here: 'passes it on to the window', used: '', carried: '',
-        there: '1 session: npm run dev', button: [key, ' click the URL'], note: '',
+        here: 'attached to window', used: '', carried: '',
+        there: '1 session: npm run dev',
+        btn: '<kbd>⌘</kbd> click localhost:3000',
+        note: 'Click any localhost URL on a remote host — no manual ssh -L needed.'
       },
       {
-        here: 'listens on port 3000', used: 'Safari', carried: 'and port 3000',
-        there: 'connects to node, at its port 3000', button: ['Open Port of build-1…'],
-        note: 'It opens in your browser: footd listens on port 3000 here, and connects to node there.',
+        here: 'listening on localhost:3000', used: 'Safari', carried: '· port 3000',
+        there: 'forwarding to node :3000',
+        btn: 'Forward Postgres :5432',
+        note: 'Forwarded automatically over the existing SSH bridge and opened in your browser.'
       },
       {
-        here: 'listens on ports 3000 and 5432', used: 'Safari, psql',
-        carried: 'and ports 3000, 5432', there: 'connects to node and postgres',
-        button: ['Start over'],
-        note: 'The menu lists what listens there: node — 3000, postgres — 5432. Chosen, the database is at localhost:5432 on this Mac.',
-      },
+        here: 'listening on :3000, :5432', used: 'Safari, psql', carried: '· ports 3000, 5432',
+        there: 'forwarding to node & postgres',
+        btn: 'Reset demo',
+        note: 'Shell › Open Port of lists listening services so local clients connect to localhost:5432.'
+      }
     ];
-    let state = 0;
-
-    function render() {
-      const now = states[state];
-      here.textContent = now.here;
-      used.textContent = now.used;
-      carried.textContent = now.carried;
-      there.textContent = now.there;
-      toggle.replaceChildren(...now.button);
-      note.textContent = now.note;
+    let idx = 0;
+    function renderPorts() {
+      const s = steps[idx];
+      here.textContent = s.here;
+      used.textContent = s.used;
+      carried.textContent = s.carried;
+      there.textContent = s.there;
+      toggle.innerHTML = s.btn;
+      note.textContent = s.note;
     }
-
-    toggle.addEventListener('click', () => {
-      state = (state + 1) % states.length;
-      render();
-    });
-    toggle.parentElement.hidden = false;
-    render();
+    toggle.addEventListener('click', () => { idx = (idx + 1) % steps.length; renderPorts(); });
+    renderPorts();
   }
 
-  // -- Quake terminal ------------------------------------------------------
+  // -- Terminal Themes (applies to live Shoe windows only) -----------------
+  const COLORS = ['bg', 'fg',
+    'r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7',
+    'b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7',
+    'sel-bg', 'sel-fg', 'cursor'];
+  const themes = window.FOOT_THEMES || {};
+  const names = Object.keys(themes).sort();
+  const themeSelect = $('#theme');
+  let theme = '';
+  let themeChanged = () => {};
+  let showQuake = null;
+
+  function applyTheme(name) {
+    theme = themes[name] ? name : '';
+    const v = themes[theme];
+    const colors = v && (v.d || v.l);
+    if (colors) {
+      COLORS.forEach((c, i) => root.style.setProperty('--t-' + c, '#' + colors.substr(i * 6, 6)));
+    } else {
+      COLORS.forEach((c) => root.style.removeProperty('--t-' + c));
+    }
+    if (themeSelect) themeSelect.value = theme;
+    themeChanged();
+  }
+
+  if (names.length && themeSelect) {
+    const groups = [
+      ['Dark', (t) => t.d && !t.l],
+      ['Light', (t) => t.l && !t.d],
+      ['Dark & Light', (t) => t.d && t.l]
+    ];
+    for (const [label, pred] of groups) {
+      const g = document.createElement('optgroup');
+      g.label = label;
+      for (const n of names) if (pred(themes[n])) g.append(new Option(n, n));
+      themeSelect.append(g);
+    }
+    $('#theme-wrap').hidden = false;
+    themeSelect.addEventListener('change', () => applyTheme(themeSelect.value));
+  }
+
+  // -- Interactive Quake Terminal ------------------------------------------
   const quake = $('#quake');
   if (quake && quake.showModal) {
-    const out = $('#quake-out'), input = $('#quake-in'), show = $('#quake-show');
+    const out = $('#quake-out'), input = $('#quake-in'), btn = $('#quake-show');
     const print = (text, color) => {
-      const line = document.createElement('div');
-      line.textContent = text;
-      if (color) line.style.color = `var(--${color})`;
-      out.append(line);
+      const d = document.createElement('div');
+      d.textContent = text;
+      if (color) d.style.color = `var(--t-${color})`;
+      out.append(d);
     };
-    const columns = (items, width) => {
-      const perRow = Math.max(1, Math.floor(out.clientWidth / (width * 7.9)));
-      for (let i = 0; i < items.length; i += perRow)
-        print(items.slice(i, i + perRow).map((item) => item.padEnd(width)).join(''));
-    };
-
-    const commands = {
+    const cmds = {
       help() {
-        print('install       how to install foot');
-        print('theme         foot\'s themes; theme NAME: this page in that theme');
-        print('bench         foot against kitty and Ghostty');
-        print('quake         its options in foot.ini');
-        print('clear         clear the screen');
-        print('exit          hide this terminal (so does Esc)');
+        print('install   show Homebrew install command');
+        print('bench     compare Shoe against kitty and Ghostty');
+        print('theme     preview a theme (e.g. theme nord, theme default)');
+        print('quake     show shoe.ini options for the quake terminal');
+        print('clear     clear output');
+        print('exit      close (or press Esc)');
       },
       install() {
-        print('brew install --cask gobijan/tap/foot', 'r2');
-        print('or foot.app from https://github.com/gobijan/foot-macos/releases/latest');
+        print('brew install --cask gobijan/tap/shoe', 'r2');
+        print('or download Shoe.app from github.com/gobijan/shoe/releases');
       },
       theme(name) {
-        if (!name) {
-          columns(['default', ...names], 30);
-        } else if (name === 'default' || themes[name]) {
+        if (!name) print(names.slice(0, 18).join('  ') + '  … (' + names.length + ' total)');
+        else if (name === 'default' || themes[name]) {
           applyTheme(name === 'default' ? '' : name);
+          print('Applied theme: ' + name, 'r2');
         } else {
-          print(`theme: no theme named ${name}`, 'r1');
+          print('Unknown theme: ' + name, 'r1');
         }
       },
       bench() {
-        print('                           foot    kitty  Ghostty');
-        print('startup (ms)                 75      683      155');
-        print('memory, idle (MiB)           31       86       62');
-        print('CPU, idle (%)              0.04     0.29     0.65');
-        print('wakeups, idle (/s)          0.3      2.3     16.2');
-        print('ASCII text (MiB/s)           90      117      240');
-        print('scrolling (MiB/s)            48        9       46');
+        print('                     Shoe    kitty  Ghostty');
+        print('startup (ms)           75      683      155');
+        print('idle memory (MiB)      31       86       62');
+        print('idle CPU (%)         0.04     0.29     0.65');
+        print('idle wakeups (/s)     0.3      2.3     16.2');
+        print('scrolling (MiB/s)      48        9       46');
       },
       quake() {
         print('[main]', 'r4');
-        print('macos-quake-hotkey=Mod1+grave     # Option+`, or none');
-        print('macos-quake-position=top          # bottom, left, right, center');
-        print('macos-quake-size=50               # percent of the screen');
-        print('macos-quake-dim=0.6               # how dark the rest gets');
-        print('macos-quake-auto-hide=yes         # when it loses the focus');
+        print('macos-quake-hotkey=Mod1+grave');
+        print('macos-quake-position=top');
+        print('macos-quake-size=50');
+        print('macos-quake-auto-hide=yes');
       },
       clear() { out.replaceChildren(); },
-      exit() { hide(); },
+      exit() { hide(); }
     };
-
-    function run(text) {
-      const [name, ...args] = text.trim().split(/\s+/);
-      const prompt = document.createElement('div');
-      const mark = document.createElement('b');
-      mark.className = 'prompt';
-      mark.textContent = '~ ❯ ';
-      prompt.append(mark, text);
-      out.append(prompt);
-      if (!name) return;
-      if (Object.hasOwn(commands, name)) commands[name](...args);
-      else print(`${name}: command not found. help lists what there is.`, 'r1');
-    }
-
     function hide() {
       if (!quake.open || quake.classList.contains('hiding')) return;
       quake.classList.add('hiding');
@@ -1217,63 +1851,63 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
     function toggleQuake() {
       if (quake.open) return hide();
       if (!out.childNodes.length) {
-        print('This is foot\'s quake terminal, or a sketch of it. On your Mac,');
-        print('Option+` shows it over whatever you\'re working in.');
-        print('help lists what works here. Esc hides it.', 'b0');
+        print('Shoe Quake Terminal — press Option+` anywhere on macOS.');
+        print('Type help for commands, or press Esc to close.', 'b0');
       }
       quake.showModal();
       input.focus();
     }
-
-    $('#quake-form').addEventListener('submit', (event) => {
-      event.preventDefault();
-      run(input.value);
+    $('#quake-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = input.value.trim();
+      const [name, ...args] = raw.split(/\s+/);
+      const line = document.createElement('div');
+      line.innerHTML = '<b style="color:var(--t-r5)">~ ❯</b> ';
+      line.append(raw);
+      out.append(line);
+      if (name) {
+        if (Object.hasOwn(cmds, name)) cmds[name](...args);
+        else print(`${name}: command not found (try help)`, 'r1');
+      }
       input.value = '';
       input.scrollIntoView({ block: 'nearest' });
     });
-    quake.addEventListener('cancel', (event) => { event.preventDefault(); hide(); });
-    // Hides when it loses the focus: a click beside it (macos-quake-auto-hide)
-    quake.addEventListener('click', (event) => {
-      if (event.target === quake) hide();
+    quake.addEventListener('cancel', (e) => { e.preventDefault(); hide(); });
+    quake.addEventListener('click', (e) => {
+      if (e.target === quake) hide();
       else if (!getSelection().toString()) input.focus();
     });
-    show.hidden = false;
-    show.addEventListener('click', toggleQuake);
+    btn.addEventListener('click', toggleQuake);
     showQuake = toggleQuake;
-
-    // The key below Esc (ISO keyboards report it as IntlBackslash)
-    document.addEventListener('keydown', (event) => {
-      if (event.code !== 'Backquote' && event.code !== 'IntlBackslash') return;
-      if (event.metaKey || event.ctrlKey) return;
-      if (!quake.open && event.target.closest('input, textarea, select, [contenteditable]')) return;
-      event.preventDefault();
+    document.addEventListener('keydown', (e) => {
+      if (e.code !== 'Backquote' && e.code !== 'IntlBackslash') return;
+      if (e.metaKey || e.ctrlKey) return;
+      if (!quake.open && e.target.closest('input, textarea, select, [contenteditable]')) return;
+      e.preventDefault();
       toggleQuake();
     });
   }
 
-  // -- The command palette: what the menus have, here what works on a page -
-  // The settings are those of the window below it, which shows foot.ini
+  // -- Interactive Command Palette & Live shoe.ini -------------------------
   const palDemo = $('#palette-demo');
   if (palDemo) {
     const first = $('#pal-ini'), palette = $('#palette');
     const field = $('#pal-in'), list = $('#pal-list');
     const show = $('#pal-show'), note = $('#pal-note');
-    const MAX_ROWS = 8, MAX_PANES = 4;
-    const conf = { size: 13, pad: 8, cursor: 'block', blink: false };
-    const panes = [first];      // The last one has the focus
+    const MAX_ROWS = 7, MAX_PANES = 4;
+    const conf = { size: 12.5, pad: 10, cursor: 'block', blink: false };
+    const panes = [first];
     const cursor = document.createElement('i');
     cursor.className = 'cur';
-    let written = '';           // The option of foot.ini written last
-    let shown = [], selected = 0;
+    let written = '', shown = [], selected = 0;
 
-    // The first split shows foot.ini, without its comments
     function renderIni() {
       const lines = ['[main]'];
-      if (theme) lines.push('include=/Applications/foot.app/Contents/Resources/themes/' + theme);
+      if (theme) lines.push('include=/Applications/Shoe.app/Contents/Resources/themes/' + theme);
       lines.push(`font=monospace:size=${conf.size}`, `pad=${conf.pad}x${conf.pad}`,
         '[cursor]', `style=${conf.cursor}`, `blink=${conf.blink ? 'yes' : 'no'}`);
-      first.replaceChildren(promptLine("grep -v '^#' ~/.config/foot/foot.ini"),
-        ...lines.map((text) => termLine(text, text.split('=')[0] === written ? 'set' : '')),
+      first.replaceChildren(promptLine("grep -v '^#' ~/.config/shoe/shoe.ini"),
+        ...lines.map((t) => termLine(t, t.split('=')[0] === written ? 'set' : '')),
         promptLine(''));
       panes.at(-1).lastElementChild.append(cursor);
     }
@@ -1286,43 +1920,41 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       renderIni();
     }
 
-    // A split: the focused one and a new one, in its place
-    function split(direction) {
+    function split(dir) {
       const pane = document.createElement('pre');
       pane.className = 'term';
       pane.append(promptLine(''));
-      const both = document.createElement('div');
-      both.className = 'split ' + direction;
-      panes.at(-1).replaceWith(both);
-      both.append(panes.at(-1), pane);
+      const wrap = document.createElement('div');
+      wrap.className = 'split ' + dir;
+      panes.at(-1).replaceWith(wrap);
+      wrap.append(panes.at(-1), pane);
       panes.push(pane);
       pane.lastElementChild.append(cursor);
     }
     function closeSplit() {
-      const both = panes.pop().parentElement;
-      both.replaceWith(panes.at(-1));
+      const wrap = panes.pop().parentElement;
+      wrap.replaceWith(panes.at(-1));
       panes.at(-1).lastElementChild.append(cursor);
     }
 
-    // Those that can be chosen now, in the menus' order: the settings last
     function commands() {
       const all = [];
       const add = (title, run, more) => all.push({ title, run, ...more });
-      const setting = (title, key, value, option) => add('Settings: ' + title, () => {
+      const setting = (title, key, value, opt) => add('Settings: ' + title, () => {
         conf[key] = value;
-        written = option;
+        written = opt;
         apply();
-        note.textContent = 'Written to foot.ini, and reloaded: the open windows have it.';
+        note.textContent = `Updated ${opt} in shoe.ini and reloaded open windows.`;
       }, { checked: conf[key] === value });
       const pick = (name) => () => {
         written = 'include';
         applyTheme(name);
         note.textContent = name
-          ? 'foot.ini includes the theme now. All windows wear it, and so does this page.'
-          : 'The theme\'s line is gone from foot.ini.';
+          ? `Included theme "${name}" in shoe.ini.`
+          : 'Restored default colors in shoe.ini.';
       };
 
-      if (showQuake) add('Show Quake Terminal', showQuake);
+      if (showQuake) add('Show Quake Terminal', showQuake, { keys: '⌥`' });
       if (panes.length < MAX_PANES) {
         add('Split Right', () => split(''), { keys: '⌘D' });
         add('Split Down', () => split('down'), { keys: '⇧⌘D' });
@@ -1330,18 +1962,13 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       if (panes.length > 1) add('Close Split', closeSplit, { keys: '⌘W' });
 
       add('Theme: Default Colors', pick(''));
-      // As foot's: by the appearances a theme has colors for
-      for (const name of names) {
-        const kind = themes[name].d && themes[name].l ? 'Dark and Light' : themes[name].d ? 'Dark' : 'Light';
-        add(`Theme: ${kind}: ${name}`, pick(name), { checked: name === theme });
+      for (const n of names) {
+        const k = themes[n].d && themes[n].l ? 'Dark & Light' : themes[n].d ? 'Dark' : 'Light';
+        add(`Theme: ${k}: ${n}`, pick(n), { checked: n === theme });
       }
-
-      for (const size of [9, 10, 11, 12, 13, 14, 15, 16, 18])
-        setting(`Font Size: ${size} pt`, 'size', size, 'font');
-      for (const pad of [0, 2, 4, 8, 12, 16, 24, 32])
-        setting('Padding: ' + (pad ? pad + ' pt' : 'None'), 'pad', pad, 'pad');
-      for (const style of ['Block', 'Beam', 'Underline', 'Hollow'])
-        setting('Cursor: ' + style, 'cursor', style.toLowerCase(), 'style');
+      for (const s of [11, 12.5, 14, 16]) setting(`Font Size: ${s} pt`, 'size', s, 'font');
+      for (const p of [4, 10, 16, 24]) setting(`Padding: ${p} pt`, 'pad', p, 'pad');
+      for (const st of ['Block', 'Beam', 'Underline', 'Hollow']) setting('Cursor: ' + st, 'cursor', st.toLowerCase(), 'style');
       setting('Cursor: Blink', 'blink', !conf.blink, 'blink');
       all.at(-1).checked = conf.blink;
       return all;
@@ -1350,37 +1977,34 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
     function selectRow(row) {
       if (!shown.length) return field.removeAttribute('aria-activedescendant');
       selected = Math.max(0, Math.min(row, shown.length - 1));
-      [...list.children].forEach((item, i) => item.setAttribute('aria-selected', i === selected));
+      [...list.children].forEach((el, i) => el.setAttribute('aria-selected', i === selected));
       const item = list.children[selected];
       field.setAttribute('aria-activedescendant', item.id);
-      // (Not scrollIntoView(): the page stays where it is)
       const top = item.offsetTop - 6, bottom = item.offsetTop + item.offsetHeight + 6;
       if (top < list.scrollTop) list.scrollTop = top;
       else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
     }
 
-    // Those with all the words typed; first those starting with what's typed
     function filter() {
       const typed = field.value.trim().toLowerCase();
       const words = typed.split(/\s+/).filter(Boolean);
-      const starting = [], others = [];
-      for (const command of commands()) {
-        const title = command.title.toLowerCase();
-        if (!words.every((word) => title.includes(word))) continue;
-        (typed && title.startsWith(typed) ? starting : others).push(command);
+      const starts = [], rest = [];
+      for (const cmd of commands()) {
+        const t = cmd.title.toLowerCase();
+        if (!words.every((w) => t.includes(w))) continue;
+        (typed && t.startsWith(typed) ? starts : rest).push(cmd);
       }
-      shown = starting.concat(others);
-
-      list.replaceChildren(...shown.map((command, i) => {
-        const item = document.createElement('li');
-        item.id = 'pal-row-' + i;
-        item.setAttribute('role', 'option');
-        const title = document.createElement('span'), keys = document.createElement('span');
-        title.textContent = command.title;
-        keys.textContent = command.keys || (command.checked ? '✓' : '');
-        item.append(title, keys);
-        item.addEventListener('click', () => run(command));
-        return item;
+      shown = starts.concat(rest);
+      list.replaceChildren(...shown.map((cmd, i) => {
+        const li = document.createElement('li');
+        li.id = 'pal-row-' + i;
+        li.setAttribute('role', 'option');
+        const a = document.createElement('span'), b = document.createElement('span');
+        a.textContent = cmd.title;
+        b.textContent = cmd.keys || (cmd.checked ? '✓' : '');
+        li.append(a, b);
+        li.addEventListener('click', () => run(cmd));
+        return li;
       }));
       list.scrollTop = 0;
       selectRow(0);
@@ -1391,25 +2015,24 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
       palette.hidden = true;
       if (focused) show.focus();
     }
-    function run(command) {
+    function run(cmd) {
       close();
-      note.textContent = '';
-      command.run();
+      cmd.run();
     }
 
     field.addEventListener('input', filter);
-    field.addEventListener('keydown', (event) => {
-      const keys = {
+    field.addEventListener('keydown', (e) => {
+      const map = {
         ArrowUp: () => selectRow(selected - 1),
         ArrowDown: () => selectRow(selected + 1),
         PageUp: () => selectRow(selected - MAX_ROWS),
         PageDown: () => selectRow(selected + MAX_ROWS),
         Enter: () => { if (shown.length) run(shown[selected]); },
-        Escape: close,
+        Escape: close
       };
-      if (!Object.hasOwn(keys, event.key) || event.isComposing) return;
-      event.preventDefault();
-      keys[event.key]();
+      if (!Object.hasOwn(map, e.key) || e.isComposing) return;
+      e.preventDefault();
+      map[e.key]();
     });
     show.addEventListener('click', () => {
       if (!palette.hidden) return close();
@@ -1420,9 +2043,6 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.4rem 3ch; margin-top: 1.4rem
     });
 
     themeChanged = () => { renderIni(); if (!palette.hidden) filter(); };
-    field.readOnly = false;
-    show.parentElement.hidden = false;
-    note.textContent = 'This one works. Type beam, 16 pt, split or nord, and press Return.';
     apply();
     filter();
   }

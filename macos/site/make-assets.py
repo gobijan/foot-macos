@@ -22,18 +22,29 @@ ROOT = SITE.parent.parent
 
 ICON_TOP, ICON_BOTTOM, ICON_FOOT = "#3a3a3a", "#1e1e1e", "#fbf1c7"
 
-# "foot", 9 pixels high, strokes of 2
+# "shoe", 9 pixels high, strokes of 2
 LETTERS = {
-    "f": [
-        "..####",
+    "s": [
+        "......",
+        "......",
+        "......",
         ".#####",
-        ".##...",
-        "######",
-        "######",
-        ".##...",
-        ".##...",
-        ".##...",
-        ".##...",
+        "##....",
+        ".####.",
+        "....##",
+        "##..##",
+        ".####.",
+    ],
+    "h": [
+        "##.....",
+        "##.....",
+        "##.....",
+        "######.",
+        "#######",
+        "##...##",
+        "##...##",
+        "##...##",
+        "##...##",
     ],
     "o": [
         ".......",
@@ -46,29 +57,29 @@ LETTERS = {
         "#######",
         ".#####.",
     ],
-    "t": [
-        ".##...",
-        ".##...",
-        ".##...",
-        "######",
-        "######",
-        ".##...",
-        ".##...",
-        ".#####",
-        "..####",
+    "e": [
+        ".......",
+        ".......",
+        ".......",
+        ".#####.",
+        "#######",
+        "##...##",
+        "#######",
+        "##.....",
+        ".######",
     ],
 }
 
 
 def icon_map():
-    """The icon's pixels, from macos/banner.sh: '#' background, 'w' the foot."""
+    """The icon's pixels, from macos/banner.sh: '#' background, 'w' the shoe."""
     lines = (ROOT / "macos/banner.sh").read_text().splitlines()
     return lines[lines.index("MAP") + 1 : lines.index("TEXT")]
 
 
 def wordmark():
     rows = [""] * 9
-    for i, letter in enumerate("foot"):
+    for i, letter in enumerate("shoe"):
         for y, line in enumerate(LETTERS[letter]):
             rows[y] += ("." if i else "") + line
     return rows
@@ -184,7 +195,7 @@ def png(name, svg, width):
 def main():
     if "--lockup" in sys.argv:
         width, height, body = lockup(lambda i: f'class="c{i}"')
-        print(f'<svg class="lockup" viewBox="0 0 {width} {height}" role="img" aria-label="foot">{body}</svg>')
+        print(f'<svg class="lockup" viewBox="0 0 {width} {height}" role="img" aria-label="Shoe">{body}</svg>')
         return
 
     data = themes()
@@ -227,8 +238,8 @@ def main():
         f'<rect width="1200" height="630" fill="{color(0)}"/>'
         f'<g transform="translate({x:g} 96) scale({scale})" shape-rendering="crispEdges" fill="{color(1)}">{body}</g>'
         f'<text x="{x:g}" y="520" font-family="Menlo" font-size="34" fill="{color(1)}">'
-        "The fast, lightweight terminal emulator.</text>"
-        f'<text x="{x:g}" y="568" font-family="Menlo" font-size="34" fill="#949494">Native on the Mac.</text>'
+        "Persistent terminal &amp; multiplexer.</text>"
+        f'<text x="{x:g}" y="568" font-family="Menlo" font-size="34" fill="#949494">Native on macOS. Powered by foot.</text>'
         "</svg>",
         1200,
     )
