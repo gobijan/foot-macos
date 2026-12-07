@@ -226,28 +226,30 @@ def main():
         180,
     )
 
-    # Link previews (Open Graph), 1200x630, in the default colors
-    night = data["grok-night"]["d"]
-    color = lambda i: "#" + night[i * 6 : i * 6 + 6]
-    lockup_width, _, body = lockup(lambda i: f'fill="{color(2 + i)}"')
-    scale = 15
-    x = (1200 - lockup_width * scale) / 2
-    png(
-        "og.png",
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">'
-        f'<rect width="1200" height="630" fill="{color(0)}"/>'
-        f'<g transform="translate({x:g} 96) scale({scale})" shape-rendering="crispEdges" fill="{color(1)}">{body}</g>'
-        f'<text x="{x:g}" y="520" font-family="Menlo" font-size="34" fill="{color(1)}">'
-        "The persistent terminal for Mac.</text>"
-        f'<text x="{x:g}" y="568" font-family="Menlo" font-size="34" fill="#949494">Fast, native, and open source.</text>'
-        "</svg>",
-        1200,
-    )
+    # Link previews (Open Graph): pass --og to regenerate the minimal SVG fallback;
+    # the committed og.png is the full editorial preview card.
+    if "--og" in sys.argv:
+        night = data["grok-night"]["d"]
+        color = lambda i: "#" + night[i * 6 : i * 6 + 6]
+        lockup_width, _, body = lockup(lambda i: f'fill="{color(2 + i)}"')
+        scale = 15
+        x = (1200 - lockup_width * scale) / 2
+        png(
+            "og.png",
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">'
+            f'<rect width="1200" height="630" fill="{color(0)}"/>'
+            f'<g transform="translate({x:g} 96) scale({scale})" shape-rendering="crispEdges" fill="{color(1)}">{body}</g>'
+            f'<text x="{x:g}" y="520" font-family="Menlo" font-size="34" fill="{color(1)}">'
+            "The persistent terminal for Mac.</text>"
+            f'<text x="{x:g}" y="568" font-family="Menlo" font-size="34" fill="#949494">Fast, native, and open source.</text>'
+            "</svg>",
+            1200,
+        )
 
-    # The screenshot of .github/README.md
-    for name, resize in (("splits.webp", []), ("splits-small.webp", ["-resize", "1262", "0"])):
+    # The 2x Retina screenshot of .github/README.md (full 2x + 1x fallback)
+    for name, resize in (("splits.webp", []), ("splits-small.webp", ["-resize", "1230", "0"])):
         subprocess.run(
-            ["cwebp", "-quiet", "-q", "82", "-alpha_q", "90", "-m", "6", *resize,
+            ["cwebp", "-quiet", "-q", "88", "-alpha_q", "92", "-m", "6", *resize,
              ROOT / ".github/splits.png", "-o", SITE / name],
             check=True,
         )
