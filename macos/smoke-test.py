@@ -197,7 +197,7 @@ class Tests:
             wait('the pager\'s end', lambda: len(json.loads(at('ls'))) == 1)
             with open(paged + '.path') as f:
                 path = f.read().strip()
-            if not os.path.basename(path).startswith('foot-scrollback-') or os.path.exists(path):
+            if not os.path.basename(path).startswith('shoe-scrollback-') or os.path.exists(path):
                 raise Failure(f'the pager\'s file: {path}')
 
             # Hints: the words on the screen get labels (the mode ends with
