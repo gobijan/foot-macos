@@ -4,7 +4,7 @@ Measured on 2026-10-25 with `make bench` ([macos/bench/bench.py](bench.py), meth
 
 * Mac Studio (Mac13,1): Apple M1 Max, 8 performance and 2 efficiency cores, 32 GB
 * macOS 27.0.1 (26A434); display: LG HDR WQHD+, 3840 x 1600 @ 144 Hz, scale 1; power: AC Power
-* foot 1.28.0-macos.2-2-g61bb508f, kitty 0.49.2, Ghostty 1.3.2-main+f54340ad7
+* Shoe (1.28.0-macos.2-2-g61bb508f), kitty 0.49.2, Ghostty 1.3.2-main+f54340ad7
 * Each terminal with its default configuration, font Menlo 14.
 * Throughput: the median of 9 runs per workload (3 launches of each terminal, alternating, 3 runs each), ± half their range.
 * Startup: the median of 5 launches, after one to warm up. Idle: one window, for 30 s.
@@ -13,7 +13,7 @@ Measured on 2026-10-25 with `make bench` ([macos/bench/bench.py](bench.py), meth
 
 ## Throughput, 160x50
 
-| MiB/s, 160x50 (higher is better) | foot | kitty | Ghostty |
+| MiB/s, 160x50 (higher is better) | Shoe | kitty | Ghostty |
 | --- | --: | --: | --: |
 | ASCII text | 90 ±12% | 117 ±2% | **240 ±7%** |
 | Unicode text | 62 ±3% | 78 ±2% | **90 ±0%** |
@@ -25,7 +25,7 @@ Measured on 2026-10-25 with `make bench` ([macos/bench/bench.py](bench.py), meth
 
 ## Throughput, 400x88
 
-| MiB/s, 400x88 (higher is better) | foot | kitty | Ghostty |
+| MiB/s, 400x88 (higher is better) | Shoe | kitty | Ghostty |
 | --- | --: | --: | --: |
 | ASCII text | 74 ±8% | 104 ±4% | **223 ±2%** |
 | Unicode text | 51 ±2% | 74 ±1% | **91 ±1%** |
@@ -37,7 +37,7 @@ Measured on 2026-10-25 with `make bench` ([macos/bench/bench.py](bench.py), meth
 
 ## Startup, and an idle window
 
-| Lower is better | foot | kitty | Ghostty |
+| Lower is better | Shoe | kitty | Ghostty |
 | --- | --: | --: | --: |
 | Startup, until the command runs (ms) | **75 ±11%** | 683 ±1% | 155 ±1% |
 | Memory, idle window 160x50 (MiB) | **31** | 86 | 62 |

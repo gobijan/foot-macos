@@ -444,7 +444,7 @@ wayl_notify(struct terminal *term, struct notification *notif, const char *title
                 if (turned_off) {
                     if (!warned_turned_off) {
                         LOG_WARN("notifications are turned off: "
-                                 "System Settings > Notifications > foot");
+                                 "System Settings > Notifications > Shoe");
                         warned_turned_off = true;
                     }
                     return;

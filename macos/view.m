@@ -1145,7 +1145,7 @@ wayl_input_sent(struct terminal *term, const void *data, size_t len)
     }
 
     char path[PATH_MAX];
-    snprintf(path, sizeof(path), "%sfoot-%s-XXXXXX.txt",
+    snprintf(path, sizeof(path), "%sshoe-%s-XXXXXX.txt",
              NSTemporaryDirectory().fileSystemRepresentation,
              output ? "output" : "scrollback");
 

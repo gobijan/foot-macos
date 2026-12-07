@@ -888,7 +888,7 @@ window_set_fixed_title(struct wl_window *win, const char *title)
     win->fixed_title = title != NULL && title[0] != '\0' ? xstrdup(title) : NULL;
 
     const char *current = win->term != NULL ? win->term->window_title : NULL;
-    wayl_win_set_title(win, current != NULL ? current : "foot");
+    wayl_win_set_title(win, current != NULL ? current : "Shoe");
     session_layout_changed();
 }
 
