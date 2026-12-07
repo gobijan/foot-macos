@@ -227,7 +227,7 @@ def main():
     )
 
     # Link previews (Open Graph): pass --og to regenerate the minimal SVG fallback;
-    # the committed og.png is the full editorial preview card.
+    # the committed og.jpg is the full editorial preview card (<300 KB for WhatsApp).
     if "--og" in sys.argv:
         night = data["grok-night"]["d"]
         color = lambda i: "#" + night[i * 6 : i * 6 + 6]
