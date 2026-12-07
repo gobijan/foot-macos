@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shoe — The persistent terminal for Mac</title>
+<title>Shoe: The persistent terminal for Mac</title>
 <meta name="description" content="Shoe is a fast, native macOS terminal emulator and multiplexer. Persistent local and SSH sessions, zero-config port forwarding, and 75 ms startup. Free and open source.">
 <link rel="canonical" href="https://screenisland.com/shoe/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Shoe — The persistent terminal for Mac">
+<meta property="og:title" content="Shoe: The persistent terminal for Mac">
 <meta property="og:description" content="Fast, native, and open source. Your local and SSH sessions keep running when you quit.">
 <meta property="og:url" content="https://screenisland.com/shoe/">
 <meta property="og:image" content="https://screenisland.com/shoe/og.png?v=2">
@@ -1153,7 +1153,7 @@ code, pre, kbd { font-family: var(--mono); }
 
 <header class="hero">
   <h1>The persistent terminal for Mac.</h1>
-  <p class="hero-sub">Fast, native, and open source. Quit the app, close your laptop, or switch networks — your local and SSH sessions keep running.</p>
+  <p class="hero-sub">Fast, native, and open source. Quit the app, close your laptop, or switch networks, and your local and SSH sessions keep running.</p>
 
   <div class="cta-row">
     <a class="btn btn-primary" href="https://github.com/gobijan/shoe/releases/latest">
@@ -1170,7 +1170,7 @@ code, pre, kbd { font-family: var(--mono); }
 
   <figure class="hero-shot">
     <img src="splits.webp" srcset="splits-small.webp 1230w, splits.webp 2460w" sizes="(min-width: 1240px) 1240px, 96vw" width="2460" height="1420" alt="Shoe running on macOS with three native splits showing Helix, GitUI, and the Shoe banner.">
-    <figcaption>Native splits, zero-copy rendering, and full 24-bit color — written in C and Objective-C.</figcaption>
+    <figcaption>Native splits, zero-copy rendering, and full 24-bit color, written in C and Objective-C.</figcaption>
   </figure>
 </header>
 
@@ -1190,7 +1190,7 @@ code, pre, kbd { font-family: var(--mono); }
             <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span>ping 1.1.1.1</span></div>
             <pre class="term" id="demo-term"><span><b class="prompt">~ ❯</b> ping 1.1.1.1</span><span>PING 1.1.1.1 (1.1.1.1): 56 data bytes</span><span>64 bytes from 1.1.1.1: icmp_seq=0 ttl=57 time=11.482 ms</span><span>64 bytes from 1.1.1.1: icmp_seq=1 ttl=57 time=10.219 ms</span></pre>
           </div>
-          <p class="desk-empty" aria-hidden="true">Shoe is quit — shoed is still running in the background.</p>
+          <p class="desk-empty" aria-hidden="true">Shoe is quit. shoed is still running in the background.</p>
         </div>
         <div class="socket" aria-hidden="true"></div>
         <div class="daemon-box">
@@ -1209,7 +1209,7 @@ code, pre, kbd { font-family: var(--mono); }
         <div class="machine" id="remote-mac">
           <p class="machine-name" id="remote-mac-name">This Mac</p>
           <div class="win">
-            <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span><b class="badge"></b>build-1 — migrate.sh</span></div>
+            <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span><b class="badge"></b>build-1: migrate.sh</span></div>
             <pre class="term" id="remote-term"><span><b class="prompt">~ ❯</b> ./migrate.sh</span><span>900 batches to migrate</span><span>migrated batch 1 of 900</span><span>migrated batch 2 of 900</span></pre>
           </div>
         </div>
@@ -1233,7 +1233,7 @@ code, pre, kbd { font-family: var(--mono); }
         <div class="machine">
           <p class="machine-name">This Mac</p>
           <div class="win">
-            <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span><b class="badge"></b>build-1 — npm run dev</span></div>
+            <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span><b class="badge"></b>build-1: npm run dev</span></div>
             <pre class="term short"><span><b class="prompt">~/app ❯</b> npm run dev</span><span>ready in 212 ms</span><span>Local: <u>http://localhost:3000/</u></span></pre>
           </div>
           <div class="socket" aria-hidden="true"></div>
@@ -1253,7 +1253,7 @@ code, pre, kbd { font-family: var(--mono); }
         </div>
         <div class="demo-bar">
           <button class="stage-btn" type="button" id="ports-toggle"><kbd>⌘</kbd> click localhost:3000</button>
-          <p class="demo-caption" id="ports-note" role="status">Click any localhost URL on a remote host — no manual ssh -L needed.</p>
+          <p class="demo-caption" id="ports-note" role="status">Click any localhost URL on a remote host. No manual ssh -L needed.</p>
         </div>
       </div>
     </div>
@@ -1265,7 +1265,7 @@ code, pre, kbd { font-family: var(--mono); }
       <h2>Everything tmux does, built into a real Mac app.</h2>
       <div class="info-copy">
         <p>Most Mac terminals either burn memory while sitting idle or kill every running job the second you quit or reboot. Reaching for tmux fixes persistence, but forces you to trade native scrolling, tabs, splits, and copy-paste for nested keybindings.</p>
-        <p>Shoe combines a native AppKit, Core Animation, and CoreText layer with <code>shoed</code>, a tiny background session daemon. Close Shoe, install an update, or reboot your Mac — your windows, splits, scrollback, and remote SSH sessions come right back.</p>
+        <p>Shoe combines a native AppKit, Core Animation, and CoreText layer with <code>shoed</code>, a tiny background session daemon. Close Shoe, install an update, or reboot your Mac, and your windows, splits, scrollback, and remote SSH sessions come right back.</p>
         <p>On remote servers, Shoe installs a single static <code>shoed</code> binary into <code>~/.local/bin</code> with no sudo required, automatically forwards <code>localhost</code> ports on demand, and lets you drop local files straight into remote shells.</p>
       </div>
 
@@ -1349,7 +1349,7 @@ code, pre, kbd { font-family: var(--mono); }
     <div class="bench-split">
       <div class="bench-note">
         <h3>Honest throughput numbers</h3>
-        <p>GPU terminals win on raw text throughput — Ghostty is the fastest at dumping large logs. Shoe stays ahead of kitty when scrolling and beats both on startup latency, memory footprint, and battery impact.</p>
+        <p>GPU terminals win on raw text throughput, and Ghostty is the fastest at dumping large logs. Shoe stays ahead of kitty when scrolling and beats both on startup latency, memory footprint, and battery impact.</p>
         <p class="bench-foot">Measured on an M1 Max Mac Studio (32 GB, macOS 27.0.1, 144 Hz display, Menlo 14) against kitty 0.49.2 and Ghostty 1.3.2. <a href="https://github.com/gobijan/shoe/blob/main/macos/bench/results.md" target="_blank" rel="noopener">Full results</a> and <a href="https://github.com/gobijan/shoe/blob/main/macos/bench/README.md" target="_blank" rel="noopener">methodology</a>; run <code>make bench</code> to test on your own Mac.</p>
       </div>
       <div class="table-wrap">
@@ -1381,13 +1381,13 @@ code, pre, kbd { font-family: var(--mono); }
     <div class="section-head">
       <p class="label">Control &amp; Customization</p>
       <h2>One config file, a command palette, and a scriptable CLI.</h2>
-      <p>Every menu item, theme, setting, and remote host lives in the command palette and writes cleanly back to <code>~/.config/shoe/shoe.ini</code> — with automatic fallback to your existing <code>foot.ini</code>.</p>
+      <p>Every menu item, theme, setting, and remote host lives in the command palette and writes cleanly back to <code>~/.config/shoe/shoe.ini</code>, with automatic fallback to your existing <code>foot.ini</code>.</p>
     </div>
 
     <div class="playground-grid">
       <div id="palette-demo">
         <div class="win pal-win">
-          <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span>Shoe — ~/.config/shoe/shoe.ini</span></div>
+          <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span>Shoe · ~/.config/shoe/shoe.ini</span></div>
           <div class="panes" id="pal-panes">
             <pre class="term" id="pal-ini"><span><b class="prompt">~ ❯</b> grep -v '^#' ~/.config/shoe/shoe.ini</span><span>[main]</span><span>font=monospace:size=13</span><span>pad=8x8</span><span>[cursor]</span><span>style=block</span><span>blink=no</span><span><b class="prompt">~ ❯</b> </span></pre>
           </div>
@@ -1411,7 +1411,7 @@ code, pre, kbd { font-family: var(--mono); }
 
       <div class="cli-col">
         <h3>Scriptable with <code>shoe @</code></h3>
-        <p>Open splits, wait for builds, read scrollback, report progress, or stream JSON events from any shell script — locally or inside SSH sessions.</p>
+        <p>Open splits, wait for builds, read scrollback, report progress, or stream JSON events from any shell script, locally or inside SSH sessions.</p>
 
         <pre class="cli-block"><span class="c-p">~ ❯</span> shoe @ launch --wait --type=split make test
 <span class="c-s">Ok: 3  Fail: 0</span>
@@ -1456,7 +1456,7 @@ code, pre, kbd { font-family: var(--mono); }
           <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>D</kbd> / <kbd>⇧⌘D</kbd></dt><dd>Split right or split down</dd></div>
           <div class="spec-row"><dt><kbd>⌥⌘</kbd> <kbd>→</kbd></dt><dd>Move focus between splits</dd></div>
           <div class="spec-row"><dt><kbd>⇧⌘↩</kbd></dt><dd>Zoom focused split and back</dd></div>
-          <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>Z</kbd></dt><dd>Undo Close — reopen a closed pane still running</dd></div>
+          <div class="spec-row"><dt><kbd>⌘</kbd> <kbd>Z</kbd></dt><dd>Undo Close: reopen a closed pane still running</dd></div>
           <div class="spec-row"><dt><kbd>⇧⌘P</kbd></dt><dd>Open Command Palette</dd></div>
           <div class="spec-row"><dt><kbd>⇧⌘K</kbd></dt><dd>Manage SSH connections &amp; forwarded ports</dd></div>
           <div class="spec-row"><dt><kbd>⇧⌘U</kbd></dt><dd>Jump to next waiting or finished terminal</dd></div>
@@ -1639,7 +1639,7 @@ code, pre, kbd { font-family: var(--mono); }
         toggle.innerHTML = 'Quit Shoe <kbd>⌘Q</kbd>';
       } else {
         quitAt = seq();
-        note.textContent = 'Window closed — ping is still running inside shoed.';
+        note.textContent = 'Window closed. ping is still running inside shoed.';
         state.textContent = '1 active session · detached';
         toggle.textContent = 'Reopen Shoe';
       }
@@ -1666,7 +1666,7 @@ code, pre, kbd { font-family: var(--mono); }
       for (let i = Math.max(1, shown - ROWS + 1); i <= shown; i++) {
         lines.push(termLine(`migrated batch ${i} of ${COUNT}`, i > lateFrom && i <= lateTo ? 'late' : ''));
       }
-      if (st === 'connecting') lines.push(termLine('connection lost — reconnecting to build-1…', 'said'));
+      if (st === 'connecting') lines.push(termLine('connection lost, reconnecting to build-1…', 'said'));
       term.replaceChildren(...lines.slice(-ROWS));
       mac.classList.toggle('asleep', st === 'asleep');
       macName.textContent = st === 'asleep' ? 'This Mac · offline' : 'This Mac';
@@ -1684,7 +1684,7 @@ code, pre, kbd { font-family: var(--mono); }
         toggle.textContent = 'Wake Mac & reconnect';
       } else if (st === 'asleep') {
         st = 'connecting';
-        note.textContent = 'Back online — Shoe automatically reattaches to build-1.';
+        note.textContent = 'Back online. Shoe automatically reattaches to build-1.';
         toggle.disabled = true;
         setTimeout(() => {
           st = 'connected';
@@ -1714,7 +1714,7 @@ code, pre, kbd { font-family: var(--mono); }
         here: 'attached to window', used: '', carried: '',
         there: '1 session: npm run dev',
         btn: '<kbd>⌘</kbd> click localhost:3000',
-        note: 'Click any localhost URL on a remote host — no manual ssh -L needed.'
+        note: 'Click any localhost URL on a remote host. No manual ssh -L needed.'
       },
       {
         here: 'listening on localhost:3000', used: 'Safari', carried: '· port 3000',
@@ -1845,7 +1845,7 @@ code, pre, kbd { font-family: var(--mono); }
     function toggleQuake() {
       if (quake.open) return hide();
       if (!out.childNodes.length) {
-        print('Shoe Quake Terminal — press Option+` anywhere on macOS.');
+        print('Shoe Quake Terminal. Press Option+` anywhere on macOS.');
         print('Type help for commands, or press Esc to close.', 'b0');
       }
       quake.showModal();

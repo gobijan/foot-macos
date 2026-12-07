@@ -16,12 +16,12 @@ Most Mac terminals either burn memory while idle or kill every running process t
 
 **Shoe builds everything `tmux` does directly into a fast, native Mac app:**
 
-- **Persistent local sessions (`shoed`)** — Quit Shoe (`⌘Q`), crash, or install an update: your windows, tabs, splits, scrollback, and running programs stay alive and reattach seamlessly. After a Mac restart, your layout and scrollback come back with fresh shells in each directory.
-- **Persistent SSH sessions** — Open windows, tabs, or splits on any Linux server or remote Mac (`⇧⌘K`). Sessions survive sleep, Wi-Fi switches, and Mac restarts. Shoe auto-installs a single static `shoed` binary into `~/.local/bin` (no sudo) and reconnects automatically.
-- **Zero-config port forwarding** — `⌘`-click any `localhost` URL on a remote server to open it in your Mac's browser, or pick any listening TCP port (databases, dev servers) via **Shell › Open Port of**. Traffic is paced so downloads never stall typing.
-- **Drag-and-drop file upload over SSH** — Drop a file or paste a screenshot into a remote window; Shoe uploads it to the server and pastes the remote path right into your shell or coding agent.
-- **Native macOS craft** — Built directly on AppKit, Core Animation (`IOSurface` zero-copy), CoreText, `kqueue`, and `CADisplayLink`. Titlebar tabs, animated splits, **Undo Close (`⌘Z`)**, system-wide drop-down **Quake terminal (`⌥\``)**, 80+ bundled themes, light/dark sync, VoiceOver, and Secure Keyboard Entry.
-- **Built for scripts & coding agents (`shoe @`)** — Control windows, splits, text, keys, and JSON event streams from any shell — locally and over SSH. Report progress and blocked states via **OSC 7501**, **OSC 9;4**, or `shoe @ status` with tab badges, Dock counts, `⇧⌘U` jump-to-waiting, and notifications even when Shoe is quit. One-click agent skill setup for **Claude Code, Codex, opencode, and Pi** (**Shoe › Set Up Shoe for Agents…**).
+- **Persistent local sessions (`shoed`):** Quit Shoe (`⌘Q`), crash, or install an update, and your windows, tabs, splits, scrollback, and running programs stay alive and reattach seamlessly. After a Mac restart, your layout and scrollback come back with fresh shells in each directory.
+- **Persistent SSH sessions:** Open windows, tabs, or splits on any Linux server or remote Mac (`⇧⌘K`). Sessions survive sleep, Wi-Fi switches, and Mac restarts. Shoe auto-installs a single static `shoed` binary into `~/.local/bin` (no sudo) and reconnects automatically.
+- **Zero-config port forwarding:** `⌘`-click any `localhost` URL on a remote server to open it in your Mac's browser, or pick any listening TCP port (databases, dev servers) via **Shell › Open Port of**. Traffic is paced so downloads never stall typing.
+- **Drag-and-drop file upload over SSH:** Drop a file or paste a screenshot into a remote window; Shoe uploads it to the server and pastes the remote path right into your shell or coding agent.
+- **Native macOS craft:** Built directly on AppKit, Core Animation (`IOSurface` zero-copy), CoreText, `kqueue`, and `CADisplayLink`. Titlebar tabs, animated splits, **Undo Close (`⌘Z`)**, system-wide drop-down **Quake terminal (`⌥\``)**, 80+ bundled themes, light/dark sync, VoiceOver, and Secure Keyboard Entry.
+- **Built for scripts & coding agents (`shoe @`):** Control windows, splits, text, keys, and JSON event streams from any shell, locally and over SSH. Report progress and blocked states via **OSC 7501**, **OSC 9;4**, or `shoe @ status` with tab badges, Dock counts, `⇧⌘U` jump-to-waiting, and notifications even when Shoe is quit. One-click agent skill setup for **Claude Code, Codex, opencode, and Pi** (**Shoe › Set Up Shoe for Agents…**).
 
 ## Install
 
@@ -94,7 +94,7 @@ Customize any shortcut in **Shoe › Change a Shortcut…** (`[macos-shortcuts]`
 
 ## Configuration
 
-Shoe reads `~/.config/shoe/shoe.ini` (and automatically falls back to `~/.config/foot/foot.ini` if `shoe.ini` doesn't exist yet). Common options — font, size, opacity, blur, cursor, bell, scrollback, sessions, quake position — can also be changed directly in **Shoe › Settings** or the Command Palette (`⇧⌘P`), which edits `shoe.ini` cleanly and reloads open windows live.
+Shoe reads `~/.config/shoe/shoe.ini` (and automatically falls back to `~/.config/foot/foot.ini` if `shoe.ini` doesn't exist yet). Common options (font, size, opacity, blur, cursor, bell, scrollback, sessions, quake position) can also be changed directly in **Shoe › Settings** or the Command Palette (`⇧⌘P`), which edits `shoe.ini` cleanly and reloads open windows live.
 
 Shell integration for **zsh, bash, and fish** works out of the box with zero edits to your rc files (`⌘↑` / `⌘↓` prompt jumping, command output copy/pager, long-command notifications, and working-directory tracking).
 
@@ -112,12 +112,12 @@ Run `make` to see all targets (`build`, `release`, `pgo`, `smoke`, `sanitize`, `
 
 ## Contributing & Bugs
 
-Bug reports, PRs, and AI-assisted contributions are all welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and open issues at [github.com/gobijan/shoe/issues](https://github.com/gobijan/shoe/issues).
+Bug reports, PRs, and AI-assisted contributions are all welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and open issues at [github.com/gobijan/shoe/issues](https://github.com/gobijan/shoe/issues).
 
 If you use Shoe every day, consider [sponsoring its development](https://github.com/sponsors/gobijan).
 
 ## Credits & License
 
-Shoe is created and maintained by [Bijan Rahnema](https://github.com/gobijan). Its terminal core is built on upstream [foot](https://codeberg.org/dnkl/foot) by [Daniel Eklöf](https://codeberg.org/dnkl) and contributors (kept in sync via weekly merges — see [macos/UPSTREAM.md](../macos/UPSTREAM.md)).
+Shoe is created and maintained by [Bijan Rahnema](https://github.com/gobijan). Its terminal core is built on upstream [foot](https://codeberg.org/dnkl/foot) by [Daniel Eklöf](https://codeberg.org/dnkl) and contributors (kept in sync via weekly merges; see [macos/UPSTREAM.md](../macos/UPSTREAM.md)).
 
-MIT licensed — see [LICENSE](../LICENSE).
+MIT licensed. See [LICENSE](../LICENSE).
