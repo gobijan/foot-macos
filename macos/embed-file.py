@@ -23,10 +23,10 @@ MACOS_DEFAULTS = [
      "# macos-confirm-close=yes  (asks before closing a window, or quitting, with something other than the shell running)\n"
      "# macos-split-animations=yes  (panes move to where they go, when a window is split, or a pane closed, zoomed or moved)\n"
      "# macos-focus-follows-mouse=no  (the pane the mouse is moved to gets the focus, without a click; in the window that has it)\n"
-     "# macos-sessions=yes  (terminals keep running when foot quits, and its next start shows them again)\n"
+     "# macos-sessions=yes  (terminals keep running when Shoe quits, and its next start shows them again)\n"
      "# macos-shell-integration=yes  (zsh, bash and fish mark their prompts and report the working directory, without setting it up)\n"
      "# macos-notify-on-command-finish=never  (or seconds, e.g. 10: a notification when a command that took that long ends, in a terminal without the keyboard focus)\n"
-     "# macos-remote-control=yes  (foot @ COMMAND controls the application: foot @ --help)\n"
+     "# macos-remote-control=yes  (shoe @ COMMAND controls the application: shoe @ --help)\n"
      "# macos-pager=less  (View > Show Scrollback in Pager, and Show Command Output in Pager: the command; the text's file is its last argument)\n"
      "# macos-titlebar-style=tabs  (the tab bar is in the titlebar, next to the window's buttons; native: macOS' own, below the titlebar, as before macOS 26)\n"
      "# macos-quake-hotkey=Mod1+grave  (the quake terminal's hotkey: Option+`, the key below Esc; none: no hotkey)\n"
@@ -38,7 +38,7 @@ MACOS_DEFAULTS = [
      "# macos-quake-animation-duration=0.3,0.2  (seconds, showing and hiding; one value: both; 0: no animation)\n"
      "# macos-quake-area=screen  (or X,Y,WIDTH,HEIGHT, in points: where it's placed instead of the screen)\n"),
     ('# initial-color-theme=dark\n',
-     '# include=/Applications/foot.app/Contents/Resources/themes/<theme>  (e.g. catppuccin-mocha)\n'
+     '# include=/Applications/Shoe.app/Contents/Resources/themes/<theme>  (e.g. catppuccin-mocha)\n'
      '# initial-color-theme=dark\n'),
     ('# launch=xdg-open ${url}\n', '# launch=open -- ${url}\n'),
 ]

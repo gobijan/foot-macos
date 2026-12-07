@@ -687,7 +687,7 @@ session_conn_take_fd(struct session_conn *conn)
 char *
 session_socket_path(void)
 {
-    const char *env = getenv("FOOT_SESSIONS_SOCKET");
+    const char *env = getenv("SHOE_SESSIONS_SOCKET");
     if (env != NULL && env[0] != '\0')
         return xstrdup(env);
 
@@ -697,7 +697,7 @@ session_socket_path(void)
     /* A socket's path is short (sockaddr_un): else, the temporary folder */
     const char *home = getenv("HOME");
     if (home != NULL && home[0] == '/') {
-        char *path = xasprintf("%s/Library/Application Support/foot/sessions-%d.sock",
+        char *path = xasprintf("%s/Library/Application Support/shoe/sessions-%d.sock",
                                home, SESSION_PROTOCOL_VERSION);
         if (strlen(path) < max)
             return path;
@@ -708,20 +708,20 @@ session_socket_path(void)
     if (confstr(_CS_DARWIN_USER_TEMP_DIR, tmp, sizeof(tmp)) == 0 || tmp[0] != '/')
         return NULL;
 
-    char *path = xasprintf("%sfoot-sessions-%d.sock", tmp, SESSION_PROTOCOL_VERSION);
+    char *path = xasprintf("%sshoe-sessions-%d.sock", tmp, SESSION_PROTOCOL_VERSION);
 #else
     /*
      * Linux: in the state folder, not the runtime one ($XDG_RUNTIME_DIR):
-     * that's removed when the user's last login ends, footd's sessions
+     * that's removed when the user's last login ends, shoed's sessions
      * outlive it
      */
     const char *state = getenv("XDG_STATE_HOME");
     const char *home = getenv("HOME");
     char *path;
     if (state != NULL && state[0] == '/')
-        path = xasprintf("%s/foot/sessions-%d.sock", state, SESSION_PROTOCOL_VERSION);
+        path = xasprintf("%s/shoe/sessions-%d.sock", state, SESSION_PROTOCOL_VERSION);
     else if (home != NULL && home[0] == '/')
-        path = xasprintf("%s/.local/state/foot/sessions-%d.sock", home, SESSION_PROTOCOL_VERSION);
+        path = xasprintf("%s/.local/state/shoe/sessions-%d.sock", home, SESSION_PROTOCOL_VERSION);
     else
         return NULL;
 #endif

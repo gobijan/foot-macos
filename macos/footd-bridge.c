@@ -181,10 +181,10 @@ add_create(struct session_msg *out, struct session_reader *r)
     const char **env = xcalloc(count + 2, sizeof(env[0]));
     size_t n = 0;
     for (size_t i = 0; i < count; i++) {
-        if (strncmp(environ[i], "FOOT_REMOTE=", 12) != 0)
+        if (strncmp(environ[i], "SHOE_REMOTE=", 12) != 0)
             env[n++] = environ[i];
     }
-    env[n++] = "FOOT_REMOTE=1";
+    env[n++] = "SHOE_REMOTE=1";
 
     session_msg_u64(out, id);
     session_msg_u64(out, token);

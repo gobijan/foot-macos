@@ -51,9 +51,9 @@ if [[ -o interactive && -t 1 ]]; then
 fi
 
 # The user's ZDOTDIR, and their .zshenv
-if [[ -n ${FOOT_ZSH_ZDOTDIR+set} ]]; then
-    builtin export ZDOTDIR=$FOOT_ZSH_ZDOTDIR
-    builtin unset FOOT_ZSH_ZDOTDIR
+if [[ -n ${SHOE_ZSH_ZDOTDIR+set} ]]; then
+    builtin export ZDOTDIR=$SHOE_ZSH_ZDOTDIR
+    builtin unset SHOE_ZSH_ZDOTDIR
 else
     builtin unset ZDOTDIR
 fi

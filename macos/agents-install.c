@@ -18,7 +18,7 @@
 
 #include "agents-skill.h"
 
-static const char marker[] = "<!-- foot for macOS:";
+static const char marker[] = "<!-- Shoe:";
 
 enum outcome { WRITTEN, FOREIGN, FAILED };
 
@@ -69,11 +69,11 @@ is_ours(const char *path)
     return strstr(text, marker) != NULL;
 }
 
-/* 'skills'/foot/SKILL.md */
+/* 'skills'/shoe/SKILL.md */
 static enum outcome
 install(const char *skills)
 {
-    char *dir = xasprintf("%s/foot", skills);
+    char *dir = xasprintf("%s/shoe", skills);
     char *path = xasprintf("%s/SKILL.md", dir);
     char *tmp = xasprintf("%s.new-XXXXXX", path);
     enum outcome ret = FAILED;
@@ -124,7 +124,7 @@ agents_install(struct agents_set_up *result)
 {
     *result = (struct agents_set_up){0};
 
-    const char *test_home = getenv("FOOT_AGENTS_HOME");
+    const char *test_home = getenv("SHOE_AGENTS_HOME");
     const bool test = test_home != NULL && test_home[0] == '/';
 
     const char *home = test ? test_home : getenv("HOME");
@@ -180,7 +180,7 @@ agents_install(struct agents_set_up *result)
             const bool in_home = !test && strncmp(skills, home, home_len) == 0 &&
                 skills[home_len] == '/';
             char *shown = in_home
-                ? xasprintf("~%s/foot", skills + home_len) : xasprintf("%s/foot", skills);
+                ? xasprintf("~%s/shoe", skills + home_len) : xasprintf("%s/shoe", skills);
             bool seen = false;
             for (size_t i = 0; i < result->where_count; i++)
                 seen = seen || strcmp(result->where[i], shown) == 0;

@@ -28,9 +28,9 @@
 extern char **environ;
 
 static const char usage[] =
-    "Usage: foot @ COMMAND [OPTIONS...]\n"
+    "Usage: shoe @ COMMAND [OPTIONS...]\n"
     "\n"
-    "Controls the running foot (the application). In a terminal of foot's, a\n"
+    "Controls the running Shoe (the application). In a terminal of Shoe's, a\n"
     "command is for that terminal; elsewhere, for the focused one.\n"
     "\n"
     "Commands:\n"
@@ -66,13 +66,13 @@ static const char usage[] =
     "  open URL                opens a web page in the browser: on the Mac, also from\n"
     "                          another machine (there, $BROWSER does that; a server\n"
     "                          of that machine's, as http://localhost:3000, is\n"
-    "                          reached through foot)\n"
+    "                          reached through Shoe)\n"
     ;
 
 /* (In two: a string literal has a largest length) */
 static const char usage_more[] =
     "  commands                what the menus (and the command palette) have\n"
-    "  run COMMAND             one of them, by its title: e.g. foot @ run New Tab\n"
+    "  run COMMAND             one of them, by its title: e.g. shoe @ run New Tab\n"
     "  events                  what happens in the terminals from now on, a line of\n"
     "                          JSON each: opened, title, cwd, command-started,\n"
     "                          command-finished, status, bell, notification, exited,\n"
@@ -85,10 +85,10 @@ static const char usage_more[] =
     "                          waits for the user; --kind=permission, question or\n"
     "                          auth), done, error, idle; clear: nothing any more.\n"
     "                          TEXT: a line that says what, or why\n"
-    "  skill                   how a coding agent uses all this: the guide that foot >\n"
-    "                          Set Up foot for Agents... points them to\n"
+    "  skill                   how a coding agent uses all this: the guide that Shoe >\n"
+    "                          Set Up Shoe for Agents... points them to\n"
     "  skill --install         the agents on this machine get that skill (on the Mac:\n"
-    "                          foot > Set Up foot for Agents...; this is for a server)\n"
+    "                          Shoe > Set Up Shoe for Agents...; this is for a server)\n"
     "\n"
     "Options:\n"
     "  --id=ID                 the terminal (see ls)\n"
@@ -103,7 +103,7 @@ static const char usage_more[] =
 char *
 control_socket_path(void)
 {
-    const char *env = getenv("FOOT_CONTROL_SOCKET");
+    const char *env = getenv("SHOE_CONTROL_SOCKET");
     if (env != NULL && env[0] != '\0')
         return xstrdup(env);
 
@@ -111,7 +111,7 @@ control_socket_path(void)
     if (home == NULL || home[0] != '/')
         return NULL;
 
-    char *path = xasprintf("%s/Library/Application Support/foot/control.sock", home);
+    char *path = xasprintf("%s/Library/Application Support/shoe/control.sock", home);
     if (strlen(path) >= sizeof(((struct sockaddr_un *)NULL)->sun_path)) {
         free(path);
         return NULL;
@@ -208,14 +208,14 @@ install_skill(void)
 
     if (result.ready_count > 0) {
         print_list(stdout, result.ready, result.ready_count);
-        printf(" can use foot now: from %s next session on.\nTo undo this, delete ",
+        printf(" can use Shoe now: from %s next session on.\nTo undo this, delete ",
                result.ready_count > 1 ? "their" : "its");
         print_list(stdout, (const char *const *)result.where, result.where_count);
         printf(".\n");
     }
     if (result.foreign_count > 0) {
         print_list(stderr, result.foreign, result.foreign_count);
-        fprintf(stderr, " already %s a skill named foot that isn't this one. "
+        fprintf(stderr, " already %s a skill named shoe that isn't this one. "
                         "It was left as it is.\n", result.foreign_count > 1 ? "have" : "has");
     }
     if (result.failed_count > 0) {
@@ -224,7 +224,7 @@ install_skill(void)
         fprintf(stderr, " couldn't be written.\n");
     }
     if (result.ready_count + result.foreign_count + result.failed_count == 0) {
-        fprintf(stderr, "No agent found: foot looked for Claude Code, Codex, opencode and Pi.\n"
+        fprintf(stderr, "No agent found: Shoe looked for Claude Code, Codex, opencode and Pi.\n"
                         "Run this again once one of them is installed.\n");
     }
 
@@ -250,7 +250,7 @@ run(int argc, char *const *argv, bool via_footd)
         if (argc == 2 && strcmp(argv[1], "--install") == 0)
             return install_skill();
         if (argc != 1) {
-            fprintf(stderr, "foot @: skill: it's skill, or skill --install\n");
+            fprintf(stderr, "shoe @: skill: it's skill, or skill --install\n");
             return EXIT_FAILURE;
         }
         fputs(agents_guide, stdout);
@@ -293,7 +293,7 @@ run(int argc, char *const *argv, bool via_footd)
             char *end;
             timeout = strtod(argv[i] + 10, &end);
             if (end == argv[i] + 10 || *end != '\0' || !(timeout >= 0.) || timeout > 1e9) {
-                fprintf(stderr, "foot @: %s: it's --timeout=SECONDS\n", argv[i]);
+                fprintf(stderr, "shoe @: %s: it's --timeout=SECONDS\n", argv[i]);
                 goto out;
             }
             continue;
@@ -336,7 +336,7 @@ run(int argc, char *const *argv, bool via_footd)
      * (On another machine: what's launched is that machine's, and so is its
      * environment: the one its sessions get there, as its windows')
      */
-    const bool remote = getenv("FOOT_REMOTE") != NULL;
+    const bool remote = getenv("SHOE_REMOTE") != NULL;
     if (launch && via_footd && remote)
         ;
     else if (launch) {
@@ -352,26 +352,26 @@ run(int argc, char *const *argv, bool via_footd)
     } else if (data != NULL)
         data_len = unescape(data);
 
-    /* The session this is called in: footd's to find its window by */
+    /* The session this is called in: shoed's to find its window by */
     uint64_t session = 0;
     if (via_footd) {
-        const char *id = getenv("FOOT_SESSION");
+        const char *id = getenv("SHOE_SESSION");
         char *end = NULL;
         errno = 0;
         session = id != NULL ? strtoull(id, &end, 16) : 0;
         if (id == NULL || end == id || *end != '\0' || errno != 0 || session == 0) {
-            fprintf(stderr, "foot @: not in a terminal of foot's\n");
+            fprintf(stderr, "shoe @: not in a terminal of Shoe's\n");
             goto out;
         }
     }
 
-    const char *footd_socket = getenv("FOOTD_SOCKET");
+    const char *footd_socket = getenv("SHOED_SOCKET");
     path = !via_footd ? control_socket_path()
         : footd_socket != NULL && footd_socket[0] != '\0' ? xstrdup(footd_socket)
         : session_socket_path();
     struct sockaddr_un addr = {.sun_family = AF_UNIX};
     if (path == NULL || strlen(path) >= sizeof(addr.sun_path)) {
-        fprintf(stderr, "foot @: no socket to reach foot on\n");
+        fprintf(stderr, "shoe @: no socket to reach Shoe on\n");
         goto out;
     }
     strcpy(addr.sun_path, path);
@@ -381,12 +381,12 @@ run(int argc, char *const *argv, bool via_footd)
         fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) < 0)
     {
         if (via_footd)
-            fprintf(stderr, "foot @: footd, which would ask foot, isn't running here\n");
+            fprintf(stderr, "shoe @: shoed, which would ask Shoe, isn't running here\n");
         else if (errno == ENOENT || errno == ECONNREFUSED) {
-            fprintf(stderr, "foot @: foot isn't running "
+            fprintf(stderr, "shoe @: Shoe isn't running "
                     "(the application; or macos-remote-control=no)\n");
         } else
-            fprintf(stderr, "foot @: %s: %s\n", path, strerror(errno));
+            fprintf(stderr, "shoe @: %s: %s\n", path, strerror(errno));
         if (fd >= 0)
             close(fd);
         goto out;
@@ -430,7 +430,7 @@ run(int argc, char *const *argv, bool via_footd)
                 if (events)     /* That long was asked for */
                     status = EXIT_SUCCESS;
                 else {
-                    fprintf(stderr, "foot @: %s: still running after %g s\n",
+                    fprintf(stderr, "shoe @: %s: still running after %g s\n",
                             argv[0], timeout);
                     status = 124;   /* As timeout(1) */
                 }
@@ -470,8 +470,8 @@ run(int argc, char *const *argv, bool via_footd)
                     session_read_i32(&r);
                     const uint32_t features = session_read_more(&r) ? session_read_u32(&r) : 0;
                     if (!(features & SESSION_FEATURE_COMMAND)) {
-                        fprintf(stderr, "foot @: footd here is an older one, "
-                                        "which doesn't ask foot\n");
+                        fprintf(stderr, "shoe @: shoed here is an older one, "
+                                        "which doesn't ask Shoe\n");
                         goto out;
                     }
                     continue;
@@ -510,18 +510,18 @@ run(int argc, char *const *argv, bool via_footd)
 
             fwrite(output, 1, len, stdout);
             if (message != NULL && message[0] != '\0')
-                fprintf(stderr, "foot @: %s\n", message);
+                fprintf(stderr, "shoe @: %s\n", message);
             free(message);
             status = code;
         }
         if (error) {
-            fprintf(stderr, "foot @: malformed answer\n");
+            fprintf(stderr, "shoe @: malformed answer\n");
             goto out;
         }
     }
 
     if (!answered)
-        fprintf(stderr, "foot @: foot didn't answer\n");
+        fprintf(stderr, "shoe @: Shoe didn't answer\n");
 
 out:
     if (conn.fd >= 0)
@@ -540,8 +540,8 @@ control_client(int argc, char *const *argv)
     if (notified >= 0)
         return notified;
 
-    const char *remote = getenv("FOOT_REMOTE");
-    return run(argc, argv, remote != NULL && remote[0] != '\0' && getenv("FOOT_SESSION") != NULL);
+    const char *remote = getenv("SHOE_REMOTE");
+    return run(argc, argv, remote != NULL && remote[0] != '\0' && getenv("SHOE_SESSION") != NULL);
 }
 
 int

@@ -795,8 +795,8 @@ disconnect(void)
     /* (Its connections to other machines are gone with it) */
     if (client.remotes_changed != NULL)
         client.remotes_changed(NULL, 0, client.remotes_data);
-    port_requests_end(NULL, false, "footd is gone");
-    uploads_end("footd is gone");
+    port_requests_end(NULL, false, "shoed is gone");
+    uploads_end("shoed is gone");
 
     tll_foreach(client.links, it) {
         struct session_link *link = it->item;
@@ -834,7 +834,7 @@ footd_path(void)
         return NULL;
     *slash = '\0';
 
-    return xasprintf("%s/footd", real);
+    return xasprintf("%s/shoed", real);
 }
 
 /* footd gets foot's environment, but not what's injected into foot */
@@ -861,7 +861,7 @@ spawn_footd(int listen_fd, const char *socket_path, void *data)
 {
     char *path = footd_path();
     if (path == NULL) {
-        LOG_ERR("footd: not found");
+        LOG_ERR("shoed: not found");
         return false;
     }
 

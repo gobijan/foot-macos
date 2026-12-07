@@ -524,15 +524,15 @@ status_text(FootServerStatus *s, NSString **symbol, NSColor **color)
     case SESSION_REMOTE_ASKING:
         *symbol = @"questionmark.circle.fill";
         *color = NSColor.systemBlueColor;
-        return @"footd isn't installed: its window asks";
+        return @"shoed isn't installed: its window asks";
 
     case SESSION_REMOTE_INSTALLING:
         *symbol = @"arrow.down.circle";
-        return @"Installing footd…";
+        return @"Installing shoed…";
 
     case SESSION_REMOTE_REMOVING:
         *symbol = @"trash.circle";
-        return @"Removing footd…";
+        return @"Removing shoed…";
 
     case SESSION_REMOTE_LOGIN:
         *symbol = @"key.fill";
@@ -904,7 +904,7 @@ remotes_changed(const struct session_remote *remotes, size_t count, void *data);
     case 2:
         [self.actions removeAllItems];
         [self.actions addItem:[self item:@"Edit…" action:@selector(editServer:)]];
-        [self.actions addItem:[self item:@"Remove footd from Server…" action:@selector(removeFootd:)]];
+        [self.actions addItem:[self item:@"Remove shoed from Server…" action:@selector(removeFootd:)]];
         for (NSMenuItem *item in [self portItemsFor:self.selected])
             [self.actions addItem:item];
 
@@ -1023,7 +1023,7 @@ remotes_changed(const struct session_remote *remotes, size_t count, void *data);
         [self item:@"New Tab" action:@selector(newTab:)],
         [NSMenuItem separatorItem],
         [self item:@"Edit…" action:@selector(editServer:)],
-        [self item:[NSString stringWithFormat:@"Remove footd from %@…", server.title]
+        [self item:[NSString stringWithFormat:@"Remove shoed from %@…", server.title]
             action:@selector(removeFootd:)],
     ];
     if (server.saved) {

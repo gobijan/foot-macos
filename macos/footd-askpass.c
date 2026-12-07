@@ -25,7 +25,7 @@
 static int
 fail(const char *what)
 {
-    fprintf(stderr, "footd --askpass: %s: %s\n", what, strerror(errno));
+    fprintf(stderr, "shoed --askpass: %s: %s\n", what, strerror(errno));
     return EXIT_FAILURE;
 }
 

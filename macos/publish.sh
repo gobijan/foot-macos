@@ -1,15 +1,15 @@
 #!/bin/bash
 #
-# Publishes a release of foot for macOS: tags HEAD, builds the notarized
-# foot.app (macos/dist.sh), uploads it to a GitHub release with the
-# Sparkle appcast (foot > Check for Updates…), and updates the Homebrew
+# Publishes a release of Shoe: tags HEAD, builds the notarized
+# Shoe.app (macos/dist.sh), uploads it to a GitHub release with the
+# Sparkle appcast (Shoe > Check for Updates…), and updates the Homebrew
 # cask (gobijan/homebrew-tap).
 #
 # Usage: publish.sh  (make publish)
 #
 # It asks for everything: first it checks what a release needs (and
 # offers to push, and to wait for CI), then it suggests the version
-# (<upstream version>-macos.<n>, e.g. 1.28.0-macos.1), shows the release
+# (from shoe_version in macos/meson.build, e.g. 0.1.0), shows the release
 # notes (the subjects of the commits since the previous release) to edit
 # them, and asks before it publishes anything.
 #
@@ -21,7 +21,7 @@
 
 set -euo pipefail
 
-REPO=gobijan/foot-macos
+REPO=${REPO:-gobijan/shoe}
 TAP=gobijan/homebrew-tap
 SPARKLE_ACCOUNT=foot-macos
 
@@ -68,7 +68,7 @@ if [[ $ahead -gt 0 ]]; then
 fi
 ok "pushed"
 
-previous=$(git describe --tags --abbrev=0 --match '*-macos.*' 2>/dev/null || true)
+previous=$(git describe --tags --abbrev=0 2>/dev/null || true)
 if [[ -n $previous ]]; then
     changes=$(git rev-list --count --first-parent "$previous..HEAD")
     [[ $changes -gt 0 ]] || fail "nothing to release: no commits since $previous"
@@ -139,15 +139,13 @@ fi
 
 echo "==> Version"
 upstream=$(sed -n "1,10s/^ *version: '\([0-9.]*\)',\$/\1/p" meson.build)
-[[ -n $upstream ]] || fail "meson.build: no version"
-# <n> starts at 1 for every upstream version
-n=$(git tag -l "$upstream-macos.*" | sed 's/.*-macos\.//' | sort -n | tail -1)
-suggested=$upstream-macos.$(( ${n:-0} + 1 ))
-echo "  Upstream foot $upstream (meson.build); the previous release: ${previous:-none}"
+suggested=$(sed -n "s/^shoe_version = '\([0-9.]*\)'\$/\1/p" macos/meson.build)
+[[ -n $suggested ]] || fail "macos/meson.build: no shoe_version"
+echo "  Shoe $suggested (upstream foot ${upstream:-?}); the previous release: ${previous:-none}"
 while true; do
     read -r -p "  Version [$suggested]: " version || fail "aborted"
     version=${version:-$suggested}
-    if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-macos\.[0-9]+$ ]]; then
+    if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
         echo "  The version must look like $suggested"
     elif git rev-parse -q --verify "refs/tags/$version" >/dev/null ||
          gh release view "$version" -R "$REPO" >/dev/null 2>&1; then
@@ -179,26 +177,26 @@ while true; do
 done
 
 echo "==> Publishing"
-echo "  foot $version, from $(git log -1 --format='%h %s')"
+echo "  Shoe $version, from $(git log -1 --format='%h %s')"
 echo "  Installed copies update to it (Sparkle, Homebrew)."
 ask "Publish it?" n || { echo "Nothing was published."; exit 0; }
 
 echo "==> Tagging $version"
-git tag -a "$version" -m "foot $version"
+git tag -a "$version" -m "Shoe $version"
 tag_pushed=no
 trap '[[ $tag_pushed == yes ]] || git tag -d "$version" >/dev/null' EXIT
 
-# foot --version is the tag (git describe)
+# shoe --version includes the tag (git describe)
 ./macos/dist.sh "$version"
 
 dist=build-release/dist
-zip=$dist/foot-$version.zip
+zip=$dist/Shoe-$version.zip
 
 signature=$("$sparkle/bin/sign_update" --account "$SPARKLE_ACCOUNT" "$zip") ||
     fail "sign_update failed"
 
 echo "==> Appcast"
-plist=$dist/foot.app/Contents/Info.plist
+plist=$dist/Shoe.app/Contents/Info.plist
 python3 -I - "$version" "$(plutil -extract CFBundleVersion raw -o - "$plist")" \
     "$(plutil -extract LSMinimumSystemVersion raw -o - "$plist")" "$signature" \
     "$notes" "$REPO" > "$dist/appcast.xml" <<'EOF'
@@ -223,13 +221,13 @@ for line in open(notes_file, encoding='utf-8').read().splitlines():
 if items:
     notes.append('<ul>' + ''.join(items) + '</ul>')
 
-url = f'https://github.com/{repo}/releases/download/{version}/foot-{version}.zip'
+url = f'https://github.com/{repo}/releases/download/{version}/Shoe-{version}.zip'
 print(f'''<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>foot for macOS</title>
+    <title>Shoe</title>
     <item>
-      <title>foot {version}</title>
+      <title>Shoe {version}</title>
       <pubDate>{email.utils.formatdate(usegmt=True)}</pubDate>
       <sparkle:version>{build}</sparkle:version>
       <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
@@ -246,7 +244,7 @@ echo "==> GitHub release"
 git push -q origin "refs/tags/$version"
 tag_pushed=yes
 gh release create "$version" "$zip" "$dist/appcast.xml" -R "$REPO" \
-    --verify-tag --title "foot $version" --notes-file "$notes"
+    --verify-tag --title "Shoe $version" --notes-file "$notes"
 
 echo "==> Homebrew cask"
 tap=build-release/homebrew-tap
@@ -261,14 +259,14 @@ else
     git -C "$tap" init -q -b main
     cp macos/homebrew/README.md "$tap/"
     git -C "$tap" add README.md
-    gh repo create "$TAP" --public --description "Homebrew casks: foot for macOS"
+    gh repo create "$TAP" --public --description "Homebrew casks: Shoe"
     git -C "$tap" remote add origin "git@github.com:$TAP.git"
 fi
 mkdir -p "$tap/Casks"
 sha256=$(shasum -a 256 "$zip" | cut -d' ' -f1)
-sed -e "s/@version@/$version/" -e "s/@sha256@/$sha256/" macos/homebrew/foot.rb.in > "$tap/Casks/foot.rb"
-git -C "$tap" add Casks/foot.rb
-git -C "$tap" commit -q -m "foot $version"
+sed -e "s/@version@/$version/" -e "s/@sha256@/$sha256/" -e "s|@repo@|$REPO|g" macos/homebrew/shoe.rb.in > "$tap/Casks/shoe.rb"
+git -C "$tap" add Casks/shoe.rb
+git -C "$tap" commit -q -m "Shoe $version"
 git -C "$tap" push -q -u origin main
 rm "$notes"
 

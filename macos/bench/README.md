@@ -15,12 +15,12 @@ The terminals' windows open on screen, one after the other. Don't type
 into them, and leave the Mac alone until the run is done: everything
 else running competes for the same CPU.
 
-## Comparing two builds of foot
+## Comparing two builds of Shoe
 
 ```sh
 make bench ARGS="--terminals foot --only throughput \
-    --foot before=/Applications/foot.app/Contents/MacOS/foot \
-    --foot after=build-release/macos/foot.app/Contents/MacOS/foot"
+    --foot before=/Applications/Shoe.app/Contents/MacOS/shoe \
+    --foot after=build-release/macos/Shoe.app/Contents/MacOS/shoe"
 ```
 
 ## How it's measured

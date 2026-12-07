@@ -54,24 +54,24 @@ agents_set_up(void)
     NSMutableArray<NSString *> *text = [NSMutableArray array];
 
     if (ready.count > 0) {
-        alert.messageText = [NSString stringWithFormat:@"%@ can use foot now", list(ready)];
+        alert.messageText = [NSString stringWithFormat:@"%@ can use Shoe now", list(ready)];
         [text addObject:
-            @"In foot, an agent can open splits, tabs and windows, run commands there, "
+            @"In Shoe, an agent can open splits, tabs and windows, run commands there, "
             @"and read what they show. It knows how from its next session on."];
         [text addObject:[NSString stringWithFormat:@"To undo this, delete %@.", list(where)]];
         [text addObject:
-            @"For agents on a server: run foot @ skill --install in a window there."];
+            @"For agents on a server: run shoe @ skill --install in a window there."];
     } else if (foreign.count == 0 && failed.count == 0) {
         alert.messageText = @"No agent found";
         [text addObject:
-            @"foot looked for Claude Code, Codex, opencode and Pi. "
+            @"Shoe looked for Claude Code, Codex, opencode and Pi. "
             @"Choose this again once one of them is installed."];
     } else
-        alert.messageText = @"foot wasn't set up for agents";
+        alert.messageText = @"Shoe wasn't set up for agents";
 
     if (foreign.count > 0) {
         [text addObject:[NSString stringWithFormat:
-            @"%@ already %@ a skill named foot that isn't this one. It was left as it is.",
+            @"%@ already %@ a skill named shoe that isn't this one. It was left as it is.",
             list(foreign), foreign.count > 1 ? @"have" : @"has"]];
     }
     if (failed.count > 0) {

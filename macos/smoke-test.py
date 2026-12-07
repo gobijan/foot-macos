@@ -47,9 +47,9 @@ TIMEOUT = 180  # Seconds, for each step (the sanitizers on CI take a minute)
 #   ASAN_OPTIONS=malloc_context_size=30 macos/smoke-test.py build-sanitize/macos NAME
 ENV = dict(
     os.environ,
-    FOOT_QUIET_CRASH='1',
+    SHOE_QUIET_CRASH='1',
     # Closing ends a session at once (not some seconds later: Edit > Undo Close, test_undo_close)
-    FOOT_UNDO_CLOSE='0',
+    SHOE_UNDO_CLOSE='0',
     ASAN_OPTIONS=':'.join(filter(None, [
         'halt_on_error=1:abort_on_error=0:detect_leaks=0:malloc_context_size=0',
         os.environ.get('ASAN_OPTIONS')])),
@@ -83,8 +83,8 @@ def wait_for(path):
 
 class Tests:
     def __init__(self, bin_dir, tmp):
-        self.foot = os.path.join(bin_dir, 'foot')
-        self.footclient = os.path.join(bin_dir, 'footclient')
+        self.foot = os.path.join(bin_dir, 'shoe')
+        self.footclient = os.path.join(bin_dir, 'shoeclient')
         self.tmp = tmp
 
         self.config = os.path.join(tmp, 'empty.ini')
@@ -101,8 +101,8 @@ class Tests:
                        check=True)
 
     def foot_args(self, *args):
-        # ($FOOT_SMOKE_LOG: with foot's log, for a run that fails now and then)
-        log = ['--log-level=info'] if os.environ.get('FOOT_SMOKE_LOG') else []
+        # ($SHOE_SMOKE_LOG: with shoe's log, for a run that fails now and then)
+        log = ['--log-level=info'] if os.environ.get('SHOE_SMOKE_LOG') else []
         return [self.foot, f'--config={self.config}', *log, *args]
 
     def test_unit_tests(self):
@@ -141,18 +141,18 @@ class Tests:
         with open(config, 'w') as f:
             f.write(f'shell=/bin/sh\nlogin-shell=no\nmacos-confirm-close=no\nmacos-pager={pager}\n')
 
-        env = dict(ENV, FOOT_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'))
+        env = dict(ENV, SHOE_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'))
         script = 'printf "\\033]2;a title\\007"; echo ready; read x; echo "got $x"; sleep 100'
         foot = subprocess.Popen(
-            # ($FOOT_SMOKE_LOG: with foot's log, for a run that fails now and then)
+            # ($SHOE_SMOKE_LOG: with shoe's log, for a run that fails now and then)
             [self.foot, f'--config={config}', '--window-size-chars=100x30',
-             *(['--log-level=info'] if os.environ.get('FOOT_SMOKE_LOG') else []), 'sh', '-c', script],
+             *(['--log-level=info'] if os.environ.get('SHOE_SMOKE_LOG') else []), 'sh', '-c', script],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True,
             # (The driver: for the alert that a command shows; and a home of
             # their own for the agents that are set up)
-            env=dict(env, DYLD_INSERT_LIBRARIES=self.driver, FOOT_SMOKE_DIR=tmp,
-                     FOOT_AGENTS_HOME=os.path.join(tmp, 'home')))
+            env=dict(env, DYLD_INSERT_LIBRARIES=self.driver, SHOE_SMOKE_DIR=tmp,
+                     SHOE_AGENTS_HOME=os.path.join(tmp, 'home')))
 
         def at(*args, expect=0):
             return run(self.foot, '@', *args, expect=expect, env=env)
@@ -166,7 +166,7 @@ class Tests:
 
         failed = None
         try:
-            wait_for(env['FOOT_CONTROL_SOCKET'])
+            wait_for(env['SHOE_CONTROL_SOCKET'])
             wait('the program', lambda: 'ready' in at('get-text'))
 
             terminals = json.loads(at('ls'))
@@ -543,7 +543,7 @@ class Tests:
             def set_up(expected):
                 said = []
                 asking = threading.Thread(
-                    target=lambda: said.append(at('run', 'Set Up foot for Agents…')))
+                    target=lambda: said.append(at('run', 'Set Up Shoe for Agents…')))
                 asking.start()
                 try:
                     wait('what was set up', lambda: modal().get('texts'))
@@ -562,19 +562,19 @@ class Tests:
 
             os.mkdir(os.path.join(home, '.claude'))
             os.mkdir(os.path.join(home, '.codex'))
-            theirs = os.path.join(home, '.agents', 'skills', 'foot')
+            theirs = os.path.join(home, '.agents', 'skills', 'shoe')
             os.makedirs(theirs)
             with open(os.path.join(theirs, 'SKILL.md'), 'w') as f:
                 f.write('mine\n')
             for _ in range(2):      # (Again: it's replaced)
-                set_up(['Claude Code can use foot now', '.claude/skills/foot',
-                        'Codex already has a skill named foot'])
-            with open(os.path.join(home, '.claude', 'skills', 'foot', 'SKILL.md')) as f:
+                set_up(['Claude Code can use Shoe now', '.claude/skills/shoe',
+                        'Codex already has a skill named shoe'])
+            with open(os.path.join(home, '.claude', 'skills', 'shoe', 'SKILL.md')) as f:
                 skill = f.read()
             with open(os.path.join(theirs, 'SKILL.md')) as f:
-                if not skill.startswith('---\nname: foot\n') or 'foot @ skill' not in skill or \
+                if not skill.startswith('---\nname: shoe\n') or 'shoe @ skill' not in skill or \
                         f.read() != 'mine\n':
-                    raise Failure(f'Set Up foot for Agents: the skill: {skill!r}')
+                    raise Failure(f'Set Up Shoe for Agents: the skill: {skill!r}')
             if 'launch --wait' not in at('skill'):
                 raise Failure('foot @ skill: not the guide')
         except Failure as failure:
@@ -621,7 +621,7 @@ class Tests:
         with open(config, 'w') as f:
             f.write(before)
 
-        env = dict(ENV, FOOT_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'))
+        env = dict(ENV, SHOE_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'))
         foot = subprocess.Popen(
             [self.foot, f'--config={config}', '--window-size-chars=100x30',
              '--override=resize-keep-grid=no', 'sh', '-c', 'echo ready; sleep 1000'],
@@ -660,7 +660,7 @@ class Tests:
 
         failed = None
         try:
-            wait_for(env['FOOT_CONTROL_SOCKET'])
+            wait_for(env['SHOE_CONTROL_SOCKET'])
             wait('the program', lambda: 'ready' in at('get-text'))
             if size() != (30, 100):
                 raise Failure(f'the window: {size()}')
@@ -680,7 +680,7 @@ class Tests:
             titles = [line.split('\t')[0] for line in at('commands').split('\n') if line]
             settings = [title.startswith('Settings: ') for title in titles]
             if settings[0] or not settings[-1] or sorted(settings) != settings or \
-                    titles.index('Edit foot.ini…') > titles.index('New Window'):
+                    titles.index('Edit shoe.ini…') > titles.index('New Window'):
                 raise Failure(f'the settings aren\'t the last commands: {titles}')
 
             # The assignment there is: replaced, as it's written (and the window
@@ -857,11 +857,11 @@ class Tests:
             with open(os.path.join(tmp, name), 'w') as f:
                 f.write(f"printf '{text}'\n")
 
-        env = dict(ENV, FOOT_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'))
+        env = dict(ENV, SHOE_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'))
         foot = subprocess.Popen(
             [self.foot, f'--config={config}', '--window-size-chars=100x30'],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            env=dict(env, DYLD_INSERT_LIBRARIES=self.driver, FOOT_SMOKE_DIR=tmp))
+            env=dict(env, DYLD_INSERT_LIBRARIES=self.driver, SHOE_SMOKE_DIR=tmp))
 
         def at(*args, expect=0):
             return run(self.foot, '@', *args, expect=expect, env=env)
@@ -902,7 +902,7 @@ class Tests:
         failed = None
         watcher = None
         try:
-            wait_for(env['FOOT_CONTROL_SOCKET'])
+            wait_for(env['SHOE_CONTROL_SOCKET'])
             wait('the terminal', lambda: (len(json.loads(at('ls'))) == 1, 'not there'))
             first = json.loads(at('ls'))[0]['id']
 
@@ -1112,7 +1112,7 @@ class Tests:
 
         def start(self, *args, env={}):
             env = dict(ENV, **env, DYLD_INSERT_LIBRARIES=self.tests.driver,
-                       FOOT_SMOKE_DIR=self.tmp)
+                       SHOE_SMOKE_DIR=self.tmp)
             self.foot = subprocess.Popen(
                 [self.tests.foot, f'--config={self.config}', '--window-size-chars=100x30', *args],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -1555,7 +1555,7 @@ class Tests:
                     'Split Left=Mod4+n\n'
                     'Bigger=Cmd+Shift+g\n'
                     'Settings: Cursor: Beam=Cmd+Shift+b\n')
-        env = {'FOOT_CONTROL_SOCKET': os.path.join(t.tmp, 'c.sock')}
+        env = {'SHOE_CONTROL_SOCKET': os.path.join(t.tmp, 'c.sock')}
         t.start(env=env)
         out = ''
 
@@ -1716,8 +1716,8 @@ class Tests:
                 f.write(f'shell=/bin/sh {script}\nlogin-shell=no\nmacos-confirm-close=no\n'
                         'macos-titlebar-style=native\n')
 
-            self.env = dict(ENV, FOOT_SESSIONS_SOCKET=self.sock, DYLD_INSERT_LIBRARIES=tests.driver,
-                            FOOT_SMOKE_DIR=tmp, FOOT_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'))
+            self.env = dict(ENV, SHOE_SESSIONS_SOCKET=self.sock, DYLD_INSERT_LIBRARIES=tests.driver,
+                            SHOE_SMOKE_DIR=tmp, SHOE_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'))
 
         def start(self):
             return subprocess.Popen(
@@ -1744,8 +1744,8 @@ class Tests:
 
         def footd_pid(self, shell):
             parent = int(run('ps', '-o', 'ppid=', '-p', str(shell)).strip())
-            if 'footd' not in run('ps', '-o', 'comm=', '-p', str(parent)):
-                raise Failure('the shell is not footd\'s')
+            if 'shoed' not in run('ps', '-o', 'comm=', '-p', str(parent)):
+                raise Failure('the shell is not shoed\'s')
             return parent
 
         def sessions(self):
@@ -1920,7 +1920,7 @@ class Tests:
     def test_undo_close(self):
         """Undo Close: a split, a tab and a window that were closed are there again, where they were, with what runs in them; later, it has ended"""
         t = self.Sessions(self, 'undo-close')
-        t.env = dict(t.env, FOOT_UNDO_CLOSE='600')
+        t.env = dict(t.env, SHOE_UNDO_CLOSE='600')
 
         def at(*args, expect=0):
             return run(self.foot, '@', *args, expect=expect, env=t.env)
@@ -1996,7 +1996,7 @@ class Tests:
         try:
             t.wait('a shell', lambda: len(t.shells()) == 1 and os.path.exists(
                 f'{t.tmp}/size.{t.shells()[0]}'), foot)
-            wait_for(t.env['FOOT_CONTROL_SOCKET'])
+            wait_for(t.env['SHOE_CONTROL_SOCKET'])
             a = t.shells()[0]
             if can_undo():
                 raise Failure('Undo Close, with nothing closed')
@@ -2086,10 +2086,10 @@ class Tests:
                 raise Failure(f'after quitting: {t.sessions()}')
 
             # Some seconds later, it's too late: the program has ended
-            t.env = dict(t.env, FOOT_UNDO_CLOSE='2')
+            t.env = dict(t.env, SHOE_UNDO_CLOSE='2')
             foot = t.start()
             t.wait('attached again', lambda: all(s['attached'] for s in t.sessions()), foot)
-            wait_for(t.env['FOOT_CONTROL_SOCKET'])
+            wait_for(t.env['SHOE_CONTROL_SOCKET'])
             focus(b)
             perform('performClose:')
             t.wait('the split closing', lambda: terminal(b) is None, foot)
@@ -2139,7 +2139,7 @@ class Tests:
         foot = t.start()
         try:
             t.wait('a shell', lambda: len(t.shells()) == 1, foot)
-            wait_for(t.env['FOOT_CONTROL_SOCKET'])
+            wait_for(t.env['SHOE_CONTROL_SOCKET'])
 
             # A split, a tab, and a tab in another directory
             new(lambda: perform('splitRight:'), 2)
@@ -2173,7 +2173,7 @@ class Tests:
             foot = t.start()
             t.wait('new shells', lambda: len(running()) == 4 and all(
                 os.path.exists(f'{t.tmp}/size.{pid}') for pid in running()), foot)
-            wait_for(t.env['FOOT_CONTROL_SOCKET'])
+            wait_for(t.env['SHOE_CONTROL_SOCKET'])
             t.wait('the windows, as they were', lambda: t.windows(foot) == layout, foot)
             t.wait('what they showed', lambda: len(shown()) == 4 and all(
                 '[Restored: what ran here has ended]' in text for text in shown().values()), foot)
@@ -2294,7 +2294,7 @@ class Tests:
 
         # "Another machine": this one, behind footd --bridge (a script for
         # ssh), with a footd of its own; ~/.ssh/config has it, so the menus do
-        footd = os.path.join(os.path.dirname(self.foot), 'footd')
+        footd = os.path.join(os.path.dirname(self.foot), 'shoed')
         remote_sock = os.path.join(tmp, 'r.sock')
         ssh = os.path.join(tmp, 'ssh')
         with open(ssh, 'w') as f:
@@ -2335,8 +2335,8 @@ class Tests:
         port = server.server_address[1]
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
-        env = dict(t.env, HOME=tmp, XDG_CONFIG_HOME=os.path.join(tmp, '.config'), FOOTD_SSH=ssh,
-                   FOOTD_LINGER='500')
+        env = dict(t.env, HOME=tmp, XDG_CONFIG_HOME=os.path.join(tmp, '.config'), SHOED_SSH=ssh,
+                   SHOED_LINGER='500')
         foot = subprocess.Popen(
             [self.foot, f'--config={t.config}', '--window-size-chars=100x30'],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -2360,7 +2360,7 @@ class Tests:
                 os.path.join(tmp, 'action')), foot)
 
         try:
-            wait_for(env['FOOT_CONTROL_SOCKET'])
+            wait_for(env['SHOE_CONTROL_SOCKET'])
             t.wait('the first window', lambda: len(terminals()) == 1, foot)
             here = terminals()[0]['id']
 
@@ -2519,7 +2519,7 @@ class Tests:
         tmp = t.tmp
 
         # "Another machine", as test_ports'
-        footd = os.path.join(os.path.dirname(self.foot), 'footd')
+        footd = os.path.join(os.path.dirname(self.foot), 'shoed')
         remote_sock = os.path.join(tmp, 'r.sock')
         ssh = os.path.join(tmp, 'ssh')
         with open(ssh, 'w') as f:
@@ -2550,8 +2550,8 @@ class Tests:
         listener.listen(8)
         port = listener.getsockname()[1]
 
-        env = dict(t.env, HOME=tmp, XDG_CONFIG_HOME=os.path.join(tmp, '.config'), FOOTD_SSH=ssh,
-                   FOOTD_LINGER='500', FOOT_UNDO_CLOSE='600')
+        env = dict(t.env, HOME=tmp, XDG_CONFIG_HOME=os.path.join(tmp, '.config'), SHOED_SSH=ssh,
+                   SHOED_LINGER='500', SHOE_UNDO_CLOSE='600')
         foot = subprocess.Popen(
             [self.foot, f'--config={t.config}', '--window-size-chars=100x30'],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -2564,7 +2564,7 @@ class Tests:
             return json.loads(at('ls'))
 
         try:
-            wait_for(env['FOOT_CONTROL_SOCKET'])
+            wait_for(env['SHOE_CONTROL_SOCKET'])
             t.wait('the first window', lambda: len(terminals()) == 1, foot)
             here = terminals()[0]['id']
 
@@ -2602,57 +2602,57 @@ class Tests:
                 return text
 
             # Its terminals are that machine's: not the one here
-            listed = json.loads(typed('foot @ ls'))
+            listed = json.loads(typed('shoe @ ls'))
             if [(e['id'], e.get('host'), e['self']) for e in listed] != [(there, 'testhost', True)]:
-                raise Failure(f'foot @ ls there: {listed}')
-            if json.loads(typed('foot @ ls --self'))[0]['id'] != there:
-                raise Failure('foot @ ls --self there')
-            for command in (f'foot @ get-text --id={here}', f'foot @ send-text --id={here} x',
-                            f'foot @ close --id={here}', f'foot @ focus --id={here}',
-                            "foot @ ls --match=id:%d" % here):
+                raise Failure(f'shoe @ ls there: {listed}')
+            if json.loads(typed('shoe @ ls --self'))[0]['id'] != there:
+                raise Failure('shoe @ ls --self there')
+            for command in (f'shoe @ get-text --id={here}', f'shoe @ send-text --id={here} x',
+                            f'shoe @ close --id={here}', f'shoe @ focus --id={here}',
+                            "shoe @ ls --match=id:%d" % here):
                 if 'no' not in typed(command, expect=1):
                     raise Failure(f'{command!r} there: answered')
             if len(terminals()) != 2:
-                raise Failure(f'the terminal here, after foot @ there: {terminals()}')
+                raise Failure(f'the terminal here, after shoe @ there: {terminals()}')
 
             # Nor are the menus
-            for command in ('foot @ commands', "foot @ run 'New Window'"):
+            for command in ('shoe @ commands', "shoe @ run 'New Window'"):
                 if 'only on the Mac itself' not in typed(command, expect=1):
                     raise Failure(f'{command!r} there: answered')
 
             # A split, there: where it's asked, in its directory; waited
             # for, with its exit status; and read
             typed(f'cd {work}')
-            split = typed("foot @ launch --wait --hold --type=split --title=a-split "
+            split = typed("shoe @ launch --wait --hold --type=split --title=a-split "
                           "sh -c 'pwd; echo from-there; exit 6'", expect=6).strip()
             entry = [e for e in terminals() if str(e['id']) == split]
             if len(entry) != 1 or entry[0].get('host') != 'testhost' or \
                     entry[0]['title'] != 'a-split' or entry[0].get('exit_status') != 6:
                 raise Failure(f'a split launched there: {split!r}: {terminals()}')
-            text = typed(f'foot @ get-text --id={split}')
+            text = typed(f'shoe @ get-text --id={split}')
             if f'{work}\n' not in text or 'from-there' not in text:
                 raise Failure(f'a split launched there: {text!r}')
-            typed(f'foot @ close --force --id={split}')
+            typed(f'shoe @ close --force --id={split}')
             t.wait('the split closing', lambda: len(terminals()) == 2, foot)
 
             # A window: there too (never here), typed into from there
-            window = typed("foot @ launch --title=a-window sh -c 'read x; echo \"got $x\"; "
+            window = typed("shoe @ launch --title=a-window sh -c 'read x; echo \"got $x\"; "
                            "sleep 100'").strip()
             entry = [e for e in terminals() if str(e['id']) == window]
             if len(entry) != 1 or entry[0].get('host') != 'testhost':
                 raise Failure(f'a window launched there: {window!r}: {terminals()}')
-            typed(f"foot @ send-text --id={window} 'hello\\r'")
+            typed(f"shoe @ send-text --id={window} 'hello\\r'")
             t.wait('what was typed from there', lambda: 'got hello' in at(
                 'get-text', f'--id={window}'), foot)
-            if typed(f'foot @ wait --id={window} --timeout=0.5', expect=124).strip() != \
-                    'foot @: wait: still running after 0.5 s':
-                raise Failure('foot @ wait --timeout there')
+            if typed(f'shoe @ wait --id={window} --timeout=0.5', expect=124).strip() != \
+                    'shoe @: wait: still running after 0.5 s':
+                raise Failure('shoe @ wait --timeout there')
 
             # What happens: in that machine's terminals
             events = os.path.join(tmp, 'events')
             subprocess.run(
                 [self.foot, '@', 'send-text', '--stdin', f'--id={there}'],
-                input=f'foot @ events --timeout=4 > {events}; echo events-are-$?\r'.encode(),
+                input=f'shoe @ events --timeout=4 > {events}; echo events-are-$?\r'.encode(),
                 env=env, check=True, timeout=TIMEOUT)
             time.sleep(1.5)
             at('set-title', f'--id={here}', 'a title here')
@@ -2663,9 +2663,9 @@ class Tests:
                 told = [json.loads(line) for line in f]
             if [(e['event'], e['id'], e.get('title')) for e in told] != \
                     [('title', int(window), 'a title there')]:
-                raise Failure(f'foot @ events there: {told}')
+                raise Failure(f'shoe @ events there: {told}')
 
-            typed(f'foot @ close --force --id={window}')
+            typed(f'shoe @ close --force --id={window}')
             t.wait('the window closing', lambda: len(terminals()) == 2, foot)
 
             # Its browser is the Mac's: a web page (nothing else), and a
@@ -2679,9 +2679,9 @@ class Tests:
             typed('"$BROWSER" https://example.com/a?b=1')
             t.wait('a page being opened', lambda: urls() == ['https://example.com/a?b=1'], foot)
             for url in ('file:///etc/passwd', 'x-apple.systempreferences:', 'example.com', ''):
-                if 'not a web page' not in typed(f"foot @ open '{url}'", expect=1):
-                    raise Failure(f'foot @ open {url!r} there: answered')
-            typed(f'foot @ open http://localhost:{port}/c')
+                if 'not a web page' not in typed(f"shoe @ open '{url}'", expect=1):
+                    raise Failure(f'shoe @ open {url!r} there: answered')
+            typed(f'shoe @ open http://localhost:{port}/c')
             t.wait('its own server being opened', lambda: len(urls()) == 2, foot)
             match = re.fullmatch(r'http://localhost:(\d+)/c', urls()[1])
             if match is None or int(match.group(1)) == port:
@@ -2808,7 +2808,7 @@ class Tests:
         tmp = t.tmp
 
         # "Another machine", as test_ports'
-        footd = os.path.join(os.path.dirname(self.foot), 'footd')
+        footd = os.path.join(os.path.dirname(self.foot), 'shoed')
         remote_sock = os.path.join(tmp, 'r.sock')
         ssh = os.path.join(tmp, 'ssh')
         with open(ssh, 'w') as f:
@@ -2822,9 +2822,9 @@ class Tests:
         with open(os.path.join(tmp, '.config', 'foot', 'foot.ini'), 'w') as f:
             f.write('shell=/bin/sh\nlogin-shell=no\n')
 
-        env = dict(t.env, HOME=tmp, XDG_CONFIG_HOME=os.path.join(tmp, '.config'), FOOTD_SSH=ssh,
-                   FOOTD_LINGER='500')
-        control = env['FOOT_CONTROL_SOCKET']
+        env = dict(t.env, HOME=tmp, XDG_CONFIG_HOME=os.path.join(tmp, '.config'), SHOED_SSH=ssh,
+                   SHOED_LINGER='500')
+        control = env['SHOE_CONTROL_SOCKET']
         kept = t.sock + '.kept'
 
         def start():

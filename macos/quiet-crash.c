@@ -23,7 +23,7 @@ quiet(int sig)
 {
     /* (What failed was logged before, if the log was set up by then) */
     static const char msg[] =
-        "foot: ended by a signal, without a crash report ($FOOT_QUIET_CRASH); "
+        "shoe: ended by a signal, without a crash report ($SHOE_QUIET_CRASH); "
         "128 + the signal is the exit status\n";
     (void)!write(STDERR_FILENO, msg, sizeof(msg) - 1);
     _exit(128 + sig);
@@ -33,7 +33,7 @@ __attribute__((constructor))
 static void
 quiet_crash_init(void)
 {
-    const char *enabled = getenv("FOOT_QUIET_CRASH");
+    const char *enabled = getenv("SHOE_QUIET_CRASH");
     if (enabled == NULL || enabled[0] == '\0')
         return;
 

@@ -2,14 +2,14 @@
 
 Homebrew casks by [gobijan](https://github.com/gobijan).
 
-## foot
+## Shoe
 
-[foot for macOS](https://github.com/gobijan/foot-macos), a native macOS
-port of the fast, lightweight and minimalistic terminal emulator
+[Shoe](https://github.com/gobijan/shoe), a fast, native macOS terminal
+emulator and persistent session multiplexer built on
 [foot](https://codeberg.org/dnkl/foot):
 
 ```sh
-brew install --cask gobijan/tap/foot
+brew install --cask gobijan/tap/shoe
 ```
 
-The cask is updated by foot's release script (`macos/publish.sh`).
+The cask is updated by Shoe's release script (`macos/publish.sh`).

@@ -35,7 +35,7 @@ echo "==> Building with instrumentation ($pgo)"
 # ("linking module flags 'SDK Version': IDs have conflicting values")
 # Only foot: not the tests, nor the subprojects' tools
 ninja -C "$pgo" clean
-ninja -C "$pgo" macos/foot
+ninja -C "$pgo" macos/shoe
 
 echo "==> Profiling"
 rm -f "$pgo"/default_*.profraw
@@ -44,7 +44,7 @@ xcrun cc -O2 -Wall -o "$pgo/tbench" macos/bench/tbench.c
 for size in 160x50 400x88; do
     rm -f "$pgo/tbench.txt"
     LLVM_PROFILE_FILE="$root/$pgo/default_%m.profraw" \
-        "$pgo/macos/foot" --config="$pgo/empty.ini" -o font=Menlo:size=14 \
+        "$pgo/macos/shoe" --config="$pgo/empty.ini" -o font=Menlo:size=14 \
         --window-size-chars="$size" "$root/$pgo/tbench" run "$root/$pgo/tbench.txt" 1 \
         < /dev/null
     [[ $(tail -1 "$pgo/tbench.txt") == done ]] || fail "$size: the workloads didn't finish"
@@ -57,6 +57,6 @@ echo "==> Building with the profile ($build)"
 [[ -f $build/build.ninja ]] || meson setup "$build" "$@"
 meson configure "$build" -Db_lto=true -Db_pgo=use
 # ninja doesn't know that objects depend on the profile
-# foot.app, with foot, footclient and footd (make release builds the rest)
+# Shoe.app, with shoe, shoeclient and shoed (make release builds the rest)
 ninja -C "$build" clean
-ninja -C "$build" macos/foot.app
+ninja -C "$build" macos/Shoe.app

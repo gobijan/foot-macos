@@ -50,6 +50,6 @@ for variant in release sanitize; do
     }
     chown -R build /tmp/$variant
     su build -c "cd /tmp/$variant && UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
-        meson test --no-rebuild sessions footd --print-errorlogs"
+        meson test --no-rebuild sessions shoed --print-errorlogs"
 done
 '

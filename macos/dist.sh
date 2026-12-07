@@ -28,7 +28,7 @@ SPARKLE_SHA256=c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c
 # public key of the updates' signatures; the private key is in the
 # keychain of whoever publishes releases (Sparkle's generate_keys
 # --account foot-macos)
-SPARKLE_FEED=https://github.com/gobijan/foot-macos/releases/latest/download/appcast.xml
+SPARKLE_FEED=https://github.com/gobijan/shoe/releases/latest/download/appcast.xml
 SPARKLE_PUBLIC_KEY=${SPARKLE_PUBLIC_KEY:-hSItVWtGBebUpG7NtVCJT+7njBWaIRC9yhaibwX9Cgg=}
 
 fail() {
@@ -74,10 +74,10 @@ fi
 
 meson_options=(--native-file macos/native.ini -Dgrapheme-clustering=enabled --buildtype=release)
 
-# footd for Linux (in foot.app: it installs it on other machines)
-echo "==> Building footd for Linux"
-docker info >/dev/null 2>&1 || fail "Docker must run: foot.app has footd for Linux (footd-linux.sh)"
-macos/footd-linux.sh build-release/footd-linux
+# shoed for Linux (in Shoe.app: it installs it on other machines)
+echo "==> Building shoed for Linux"
+docker info >/dev/null 2>&1 || fail "Docker must run: Shoe.app has shoed for Linux (footd-linux.sh)"
+macos/footd-linux.sh build-release/shoed-linux
 
 echo "==> Building (Apple silicon)"
 macos/pgo.sh build-release "${meson_options[@]}"
@@ -87,18 +87,18 @@ macos/pgo.sh build-x86_64 "${meson_options[@]}" --cross-file macos/x86_64.ini
 
 fetch_sparkle
 
-echo "==> Assembling foot.app"
+echo "==> Assembling Shoe.app"
 dist=build-release/dist
-app=$dist/foot.app
+app=$dist/Shoe.app
 rm -rf "$dist"
 mkdir -p "$dist"
-ditto build-release/macos/foot.app "$app"
+ditto build-release/macos/Shoe.app "$app"
 
-for exe in foot footclient footd; do
+for exe in shoe shoeclient shoed; do
     lipo -create build-release/macos/$exe build-x86_64/macos/$exe -output "$app/Contents/MacOS/$exe"
 done
 for arch in x86_64 aarch64; do
-    [[ -f $app/Contents/Resources/footd-linux-$arch ]] || fail "foot.app has no footd for Linux $arch"
+    [[ -f $app/Contents/Resources/shoed-linux-$arch ]] || fail "Shoe.app has no shoed for Linux $arch"
 done
 
 # CFBundleVersion: a number that grows with every release (Sparkle
@@ -123,15 +123,15 @@ framework=$app/Contents/Frameworks/Sparkle.framework
 sign "$framework/Versions/B/Autoupdate"
 sign "$framework/Versions/B/Updater.app"
 sign "$framework"
-sign "$app/Contents/MacOS/footclient"
-# The privacy permissions of the programs running in foot (in footd's
+sign "$app/Contents/MacOS/shoeclient"
+# The privacy permissions of the programs running in Shoe (in shoed's
 # sessions, too)
-sign --entitlements macos/foot.entitlements "$app/Contents/MacOS/footd"
+sign --entitlements macos/foot.entitlements "$app/Contents/MacOS/shoed"
 sign --entitlements macos/foot.entitlements "$app"
 codesign --verify --deep --strict "$app"
 
 echo "==> Notarizing"
-zip=$dist/foot-$version.zip
+zip=$dist/Shoe-$version.zip
 ditto -c -k --keepParent "$app" "$zip"
 xcrun notarytool submit "$zip" --keychain-profile "$NOTARY_PROFILE" --wait --timeout 30m \
     --output-format plist > "$dist/notary.plist"

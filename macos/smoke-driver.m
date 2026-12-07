@@ -538,7 +538,7 @@ init(void)
     /* Not for foot's children */
     unsetenv("DYLD_INSERT_LIBRARIES");
 
-    const char *dir = getenv("FOOT_SMOKE_DIR");
+    const char *dir = getenv("SHOE_SMOKE_DIR");
     if (dir == NULL)
         return;
 

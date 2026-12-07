@@ -1,9 +1,9 @@
-# Contributing to foot
+# Contributing to Shoe
 
 ## AI-assisted contributions welcome
 
-Unlike upstream foot, this fork explicitly welcomes the use of
-generative AI/LLMs for **all** contributions:
+Unlike upstream foot, Shoe explicitly welcomes the use of generative
+AI/LLMs for **all** contributions:
 
 * Patches, in any form (pull requests, email etc)
 * Bug reports

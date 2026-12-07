@@ -239,8 +239,8 @@ app_confirm_quit(bool end_sessions)
         if (!confirm_close)
             return true;
 
-        NSAlert *alert = create_alert(@"Quit foot and end all sessions?",
-                                      processes.count > 0 ? list : @"Everything running in foot",
+        NSAlert *alert = create_alert(@"Quit Shoe and end all sessions?",
+                                      processes.count > 0 ? list : @"Everything running in Shoe",
                                       @"End Sessions");
         return [alert runModal] == NSAlertFirstButtonReturn;
     }
@@ -248,5 +248,5 @@ app_confirm_quit(bool end_sessions)
     if (processes.count == 0)
         return true;
 
-    return [create_alert(@"Quit foot?", list, @"Quit") runModal] == NSAlertFirstButtonReturn;
+    return [create_alert(@"Quit Shoe?", list, @"Quit") runModal] == NSAlertFirstButtonReturn;
 }

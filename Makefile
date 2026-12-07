@@ -20,8 +20,8 @@ SANITIZE_OPTIONS := $(MESON_OPTIONS) --buildtype=debug -Db_sanitize=address,unde
 	-Db_lundef=false -Dwerror=false
 # As in macos/smoke-test.py; meson test has its own default otherwise
 SANITIZE_UBSAN := halt_on_error=1:print_stacktrace=1:suppressions=$(CURDIR)/macos/ubsan.supp
-APP := $(RELEASE_DIR)/macos/foot.app
-INSTALLED_APP := /Applications/foot.app
+APP := $(RELEASE_DIR)/macos/Shoe.app
+INSTALLED_APP := /Applications/Shoe.app
 LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 VERSION = $(shell git describe --tags --always 2>/dev/null)
@@ -29,15 +29,15 @@ VERSION = $(shell git describe --tags --always 2>/dev/null)
 ##@ Start
 
 .PHONY: run
-run: build ## Build and run foot (debug build: assertions, unit tests at startup)
-	./$(DEBUG_DIR)/macos/foot $(ARGS)
+run: build ## Build and run Shoe (debug build: assertions, unit tests at startup)
+	./$(DEBUG_DIR)/macos/shoe $(ARGS)
 
 .PHONY: install
-install: release ## Build foot.app and install it to /Applications
+install: release ## Build Shoe.app and install it to /Applications
 	rm -rf $(INSTALLED_APP)
 	ditto $(APP) $(INSTALLED_APP)
 	@$(LSREGISTER) -f $(INSTALLED_APP)
-	@if pgrep -xq foot; then echo 'Installed. Running instances keep the old version until restarted.'; fi
+	@if pgrep -xq shoe; then echo 'Installed. Running instances keep the old version until restarted.'; fi
 
 ##@ Build
 
@@ -46,13 +46,13 @@ build: $(DEBUG_DIR)/build.ninja ## Build the debug version into build/
 	$(NINJA) -C $(DEBUG_DIR)
 
 .PHONY: release
-release: $(RELEASE_DIR)/build.ninja ## Build the optimized version and foot.app into build-release/
-	macos/footd-linux.sh $(RELEASE_DIR)/footd-linux
+release: $(RELEASE_DIR)/build.ninja ## Build the optimized version and Shoe.app into build-release/
+	macos/footd-linux.sh $(RELEASE_DIR)/shoed-linux
 	$(NINJA) -C $(RELEASE_DIR)
 
 .PHONY: pgo
 pgo: ## Like release, with profile guided optimization, as in releases (a window opens)
-	macos/footd-linux.sh $(RELEASE_DIR)/footd-linux
+	macos/footd-linux.sh $(RELEASE_DIR)/shoed-linux
 	macos/pgo.sh $(RELEASE_DIR) $(RELEASE_OPTIONS)
 
 .PHONY: clean
@@ -62,19 +62,19 @@ clean: ## Remove all build directories (the next build configures them again)
 ##@ Test
 
 .PHONY: test
-test: build ## Run foot's tests: the configuration, sessions, and the unit tests
-	$(MESON) test -C $(DEBUG_DIR) config sessions footd --print-errorlogs
+test: build ## Run Shoe's tests: the configuration, sessions, and the unit tests
+	$(MESON) test -C $(DEBUG_DIR) config sessions shoed --print-errorlogs
 	@# Debug builds run foot's unit tests at startup
-	FOOT_QUIET_CRASH=1 ./$(DEBUG_DIR)/macos/foot --version
+	SHOE_QUIET_CRASH=1 ./$(DEBUG_DIR)/macos/shoe --version
 
 .PHONY: smoke
-smoke: build ## Run foot for real, in windows: all smoke tests, or ARGS=splits for one
+smoke: build ## Run Shoe for real, in windows: all smoke tests, or ARGS=splits for one
 	macos/smoke-test.py $(DEBUG_DIR)/macos $(ARGS)
 
 .PHONY: sanitize
 sanitize: $(SANITIZE_DIR)/build.ninja ## All of the above, with AddressSanitizer and UBSan, in build-sanitize/
 	$(NINJA) -C $(SANITIZE_DIR)
-	UBSAN_OPTIONS=$(SANITIZE_UBSAN) $(MESON) test -C $(SANITIZE_DIR) config sessions footd --print-errorlogs
+	UBSAN_OPTIONS=$(SANITIZE_UBSAN) $(MESON) test -C $(SANITIZE_DIR) config sessions shoed --print-errorlogs
 	macos/smoke-test.py $(SANITIZE_DIR)/macos
 
 .PHONY: linux
@@ -88,7 +88,7 @@ bench: pgo ## Benchmark foot against kitty and Ghostty (macos/bench; ~10 minutes
 ##@ Release
 
 .PHONY: dist
-dist: ## Build foot.app for distribution: universal, notarized, zipped (no release)
+dist: ## Build Shoe.app for distribution: universal, notarized, zipped (no release)
 	macos/dist.sh $(VERSION)
 
 .PHONY: publish
@@ -113,12 +113,12 @@ site: ## Serve the website (macos/site) at http://localhost:8000
 help: ## List the commands
 	@if [ -t 1 ] && [ -z "$$NO_COLOR" ]; then b='\033[1m'; d='\033[2m'; r='\033[0m'; g='\033[32m'; y='\033[33m'; fi; \
 	state() { case $$1 in ok) printf "$${g}●$${r} %s" "$$2" ;; old) printf "$${y}●$${r} %s $${d}(outdated)$${r}" "$$2" ;; *) printf "$${d}○ %s$${r}" "$$2" ;; esac; }; \
-	debug=missing; [ -x $(DEBUG_DIR)/macos/foot ] && debug=ok; \
+	debug=missing; [ -x $(DEBUG_DIR)/macos/shoe ] && debug=ok; \
 	release=missing; [ -d $(APP) ] && release=ok; \
 	installed=missing; if [ -d $(INSTALLED_APP) ]; then installed=old; \
-		cmp -s $(APP)/Contents/MacOS/foot $(INSTALLED_APP)/Contents/MacOS/foot && installed=ok; fi; \
+		cmp -s $(APP)/Contents/MacOS/shoe $(INSTALLED_APP)/Contents/MacOS/shoe && installed=ok; fi; \
 	printf '\n'; \
-	sh macos/banner.sh "$${b}foot$${r}  $${d}$(VERSION)$${r}" "$${d}The fast, lightweight terminal emulator, native on macOS$${r}" "$${d}make <command> [VARIABLE=value]$${r}" "" \
+	sh macos/banner.sh "$${b}Shoe$${r}  $${d}$(VERSION)$${r}" "$${d}Fast, persistent terminal & multiplexer on macOS (foot core)$${r}" "$${d}make <command> [VARIABLE=value]$${r}" "" \
 		"$$(state $$debug 'debug build')   $$(state $$release 'release build')   $$(state $$installed 'installed')"; \
 	awk -v b="$$b" -v r="$$r" 'BEGIN { FS = ":.*## "; split("36;172;212 71;180;19 227;196;1 242;175;253 19;194;153 246;43;90 230;230;230", palette, " ") } \
 		/^##@/ { c = b == "" ? "" : "\033[38;2;" palette[n++ % 7 + 1] "m"; printf "\n  %s%s%s\n", b, substr($$0, 5), r } \

@@ -140,7 +140,7 @@ quake_window_create(NSRect content_rect)
 
     /* Window managers (Accessibility) see a floating window, and which one */
     NSString *bundle_id = NSBundle.mainBundle.bundleIdentifier;
-    panel.identifier = [NSString stringWithFormat:@"%@.quake", bundle_id != nil ? bundle_id : @"foot"];
+    panel.identifier = [NSString stringWithFormat:@"%@.quake", bundle_id != nil ? bundle_id : @"shoe"];
     [panel setAccessibilitySubrole:NSAccessibilityFloatingWindowSubrole];
 
     return panel;

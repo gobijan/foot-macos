@@ -153,12 +153,12 @@ relaunch_when_gone(pid_t *shell)
         return;
 
     NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = [NSString stringWithFormat:@"foot %@ is installed already", version];
+    alert.messageText = [NSString stringWithFormat:@"Shoe %@ is installed already", version];
     alert.informativeText = [NSString stringWithFormat:
-        @"foot.app was updated while this foot (%@) was running. Restart foot to use it; "
+        @"Shoe.app was updated while this Shoe (%@) was running. Restart Shoe to use it; "
         "what runs in its sessions keeps running.",
         [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]];
-    [alert addButtonWithTitle:@"Restart foot"];
+    [alert addButtonWithTitle:@"Restart Shoe"];
     [alert addButtonWithTitle:@"Later"].keyEquivalent = @"\033";
     if ([alert runModal] != NSAlertFirstButtonReturn)
         return;
@@ -200,9 +200,9 @@ relaunch_when_gone(pid_t *shell)
         return YES;
 
     if (error != NULL) {
-        *error = [NSError errorWithDomain:@"foot" code:0 userInfo:@{
+        *error = [NSError errorWithDomain:@"shoe" code:0 userInfo:@{
             NSLocalizedDescriptionKey: [NSString stringWithFormat:
-                @"foot %@ is installed already. Restart foot to use it.", version],
+                @"Shoe %@ is installed already. Restart Shoe to use it.", version],
         }];
     }
     return NO;

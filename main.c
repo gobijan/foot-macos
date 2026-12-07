@@ -454,7 +454,11 @@ main(int argc, char *const *argv)
             break;
 
         case 'v':
+#if defined(__APPLE__)
+            print_version_and_features("shoe " SHOE_VERSION " - foot ");
+#else
             print_version_and_features("foot ");
+#endif
             return EXIT_SUCCESS;
 
         case 'h':

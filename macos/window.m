@@ -672,7 +672,7 @@ wayl_win_init(struct terminal *term, const char *token)
         }
 
         nswindow.releasedWhenClosed = NO;
-        nswindow.title = @"foot";
+        nswindow.title = @"Shoe";
         win->scale = nswindow.backingScaleFactor;
 
         view = [[FootView alloc] initWithFrame:rect window:win];
@@ -878,7 +878,7 @@ wayl_win_set_title(struct wl_window *win, const char *title)
         return;
 
     NSString *str = [NSString stringWithUTF8String:title];
-    nswindow_of(win).title = str != nil ? str : @"foot";
+    nswindow_of(win).title = str != nil ? str : @"Shoe";
 }
 
 void

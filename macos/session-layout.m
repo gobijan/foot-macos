@@ -571,7 +571,7 @@ session_layout_restore(struct fdm *fdm)
 static NSTimeInterval
 undo_close_seconds(void)
 {
-    const char *seconds = getenv("FOOT_UNDO_CLOSE");
+    const char *seconds = getenv("SHOE_UNDO_CLOSE");
     return seconds != NULL ? strtod(seconds, NULL) : UNDO_CLOSE_SECONDS;
 }
 

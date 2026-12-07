@@ -235,7 +235,7 @@ category_of(NSArray<NSString *> *labels)
         identifiers = [NSMutableSet set];
     }
 
-    NSString *identifier = [@[@"foot", labels].description copy];
+    NSString *identifier = [@[@"shoe", labels].description copy];
     if ([identifiers containsObject:identifier])
         return identifier;
 

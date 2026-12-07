@@ -85,10 +85,10 @@ fi
 if [ "$build" = yes ]; then
     [ -d build ] || meson setup build --native-file macos/native.ini
     ninja -C build
-    # sessions and footd: what upstream changed in the terminal's state,
-    # and in what footd's terminals call (macos/UPSTREAM.md)
-    meson test -C build config sessions footd --print-errorlogs
+    # sessions and shoed: what upstream changed in the terminal's state,
+    # and in what shoed's terminals call (macos/UPSTREAM.md)
+    meson test -C build config sessions shoed --print-errorlogs
 fi
 
 echo
-echo "Done. Try it (./build/macos/foot), then: git push"
+echo "Done. Try it (./build/macos/shoe), then: git push"

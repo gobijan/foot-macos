@@ -97,12 +97,12 @@ def find_terminals(args):
     terminals = []
     for kind in args.terminals.split(','):
         if kind == 'foot':
-            for spec in args.foot or [os.path.join(ROOT, 'build-release/macos/foot.app/Contents/MacOS/foot')]:
+            for spec in args.foot or [os.path.join(ROOT, 'build-release/macos/Shoe.app/Contents/MacOS/shoe')]:
                 label, _, path = spec.rpartition('=')
                 path = os.path.abspath(path)
                 if not os.access(path, os.X_OK):
                     raise BenchError(f'{path}: no such program (make release builds it)')
-                terminals.append(Terminal('foot', label or 'foot', path))
+                terminals.append(Terminal('foot', label or 'Shoe', path))
         elif kind in APPS:
             label, rel = APPS[kind]
             for d in ('/Applications', os.path.expanduser('~/Applications')):
@@ -633,8 +633,8 @@ def main():
     p = argparse.ArgumentParser(description='Benchmarks foot against kitty and Ghostty (macos/bench/README.md).')
     p.add_argument('--foot', action='append', metavar='[LABEL=]PATH',
                    help='a foot to benchmark (default: the release build); give several to compare them, '
-                        'e.g. --foot before=/Applications/foot.app/Contents/MacOS/foot '
-                        '--foot after=build-release/macos/foot.app/Contents/MacOS/foot')
+                        'e.g. --foot before=/Applications/Shoe.app/Contents/MacOS/shoe '
+                        '--foot after=build-release/macos/Shoe.app/Contents/MacOS/shoe')
     p.add_argument('--terminals', default='foot,kitty,ghostty', help='default: %(default)s')
     p.add_argument('--sizes', default='160x50,400x88', help='window sizes (columns x rows), default: %(default)s')
     p.add_argument('--rounds', type=int, default=3, help='launches per terminal and size, default: %(default)s')

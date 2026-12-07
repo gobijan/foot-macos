@@ -412,7 +412,7 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
             struct terminal *term = self ? control.caller : focused_terminal();
             if (term == NULL) {
                 *error = self
-                    ? @"--self: not called in a terminal of foot's (on this Mac)"
+                    ? @"--self: not called in a terminal of Shoe's (on this Mac)"
                     : @"there is no terminal";
                 return nil;
             }
@@ -444,7 +444,7 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
             struct terminal *term = terminal_with_id(parse_id(value));
             if (term == NULL || !in_scope(term)) {
                 *error = [NSString stringWithFormat:
-                    @"%@: no terminal with this ID (see foot @ ls)", value];
+                    @"%@: no terminal with this ID (see shoe @ ls)", value];
                 return nil;
             }
             return @[[NSValue valueWithPointer:term]];
@@ -476,7 +476,7 @@ targets(NSMutableArray<NSString *> *args, NSString **error)
         }
 
         if (terms.count == 0) {
-            *error = [NSString stringWithFormat:@"--match %@: no such terminal (see foot @ ls)", value];
+            *error = [NSString stringWithFormat:@"--match %@: no such terminal (see shoe @ ls)", value];
             return nil;
         }
         return terms;
@@ -1077,11 +1077,11 @@ commands(NSMutableArray<NSString *> *args, bool run)
         }
         reply = succeeded([out dataUsingEncoding:NSUTF8StringEncoding]);
     } else if (args.count == 0)
-        reply = failed(@"run: which command? (see foot @ commands)");
+        reply = failed(@"run: which command? (see shoe @ commands)");
     else {
         NSString *title = [args componentsJoinedByString:@" "];
         reply = failed([NSString stringWithFormat:
-            @"run: %@: no such command here (see foot @ commands)", title]);
+            @"run: %@: no such command here (see shoe @ commands)", title]);
 
         for (FootCommand *command in all) {
             if ([command.title caseInsensitiveCompare:title] == NSOrderedSame) {
@@ -1144,7 +1144,7 @@ execute(NSMutableArray<NSString *> *args, NSData *data)
                            [command isEqualToString:@"run"]))
     {
         return failed([NSString stringWithFormat:
-            @"%@: only on the Mac itself (foot's menus aren't for other machines)", command]);
+            @"%@: only on the Mac itself (Shoe's menus aren't for other machines)", command]);
     }
 
     if ([command isEqualToString:@"commands"])
@@ -1152,7 +1152,7 @@ execute(NSMutableArray<NSString *> *args, NSData *data)
     if ([command isEqualToString:@"run"])
         return commands(args, true);
 
-    return failed([NSString stringWithFormat:@"%@: unknown command (see foot @ --help)", command]);
+    return failed([NSString stringWithFormat:@"%@: unknown command (see shoe @ --help)", command]);
 }
 
 static void
@@ -1603,7 +1603,7 @@ control_session_command(uint64_t request, uint64_t session, char *const *argv,
 {
     if (control.listen_fd < 0) {
         sessions_command_answer(request, true, EXIT_FAILURE, NULL, 0,
-                                "foot's remote control is off (macos-remote-control=no)");
+                                "Shoe's remote control is off (macos-remote-control=no)");
         return;
     }
 
@@ -1722,7 +1722,7 @@ client_serve(struct client *c, NSMutableArray<NSString *> *args, NSData *data)
         control.waits = false;
         const struct reply reply =
             c->via_footd && control.caller == NULL
-                ? failed(@"no window of foot's shows this terminal now")
+                ? failed(@"no window of Shoe's shows this terminal now")
             : args != nil ? execute(args, data) : failed(@"not a request");
         const bool waits = control.waits;
         control.caller = outer_caller;
@@ -1831,7 +1831,7 @@ fdm_listen(struct fdm *fdm, int fd, int events, void *data)
 void
 control_init(struct fdm *fdm, struct wayland *wayl, bool enabled)
 {
-    const char *env = getenv("FOOT_CONTROL_SOCKET");
+    const char *env = getenv("SHOE_CONTROL_SOCKET");
     if (!enabled && (env == NULL || env[0] == '\0'))
         return;
 

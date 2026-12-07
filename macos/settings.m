@@ -628,7 +628,7 @@ submenu(NSMenu *menu, NSString *title)
     if (windows_load_config(&conf))
         [self build:menu from:&conf];
     else
-        [menu addItemWithTitle:@"foot.ini Couldn't Be Loaded" action:nil keyEquivalent:@""];
+        [menu addItemWithTitle:@"shoe.ini Couldn't Be Loaded" action:nil keyEquivalent:@""];
 
     config_free(&conf);
     shortcuts_menu_filled(menu);

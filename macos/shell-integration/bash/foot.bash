@@ -7,12 +7,12 @@
 # read as bash would have read them.
 # macos-shell-integration=no in foot.ini turns this off.
 
-if [[ -n ${FOOT_BASH_INJECT-} ]]; then
-    builtin unset FOOT_BASH_INJECT
+if [[ -n ${SHOE_BASH_INJECT-} ]]; then
+    builtin unset SHOE_BASH_INJECT
 
-    if [[ -n ${FOOT_BASH_ENV+set} ]]; then
-        ENV=$FOOT_BASH_ENV
-        builtin unset FOOT_BASH_ENV
+    if [[ -n ${SHOE_BASH_ENV+set} ]]; then
+        ENV=$SHOE_BASH_ENV
+        builtin unset SHOE_BASH_ENV
     else
         builtin unset ENV
     fi

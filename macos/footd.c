@@ -1036,8 +1036,8 @@ notify(struct session *s, const char *title, const char *body)
     }
     s->notified = now;
 
-    const char *program = getenv("FOOTD_NOTIFY");
-    char *foot = NULL;
+    const char *program = getenv("SHOED_NOTIFY");
+    char *shoe = NULL;
     if (program == NULL || program[0] == '\0') {
         char *own = footd_own_path();
         char *slash = own != NULL ? strrchr(own, '/') : NULL;
@@ -1047,7 +1047,7 @@ notify(struct session *s, const char *title, const char *body)
         }
 
         *slash = '\0';
-        program = foot = xasprintf("%s/foot", own);
+        program = shoe = xasprintf("%s/shoe", own);
         free(own);
     }
 
@@ -1084,7 +1084,7 @@ notify(struct session *s, const char *title, const char *body)
         LOG_WARN("failed to run %s: %s", program, strerror(err));
     else
         reaper_add(footd.reaper, pid, &notifier_exited, NULL);
-    free(foot);
+    free(shoe);
 #endif
 }
 
@@ -1220,19 +1220,19 @@ session_environment(uint64_t id, char **envp)
     while (envp[count] != NULL)
         count++;
 
-    /* Its window is on another machine (footd-bridge.c's $FOOT_REMOTE) */
+    /* Its window is on another machine (footd-bridge.c's $SHOE_REMOTE) */
     bool remote = false;
     bool browser = false;
     for (size_t i = 0; i < count; i++) {
-        remote = remote || strncmp(envp[i], "FOOT_REMOTE=", 12) == 0;
+        remote = remote || strncmp(envp[i], "SHOE_REMOTE=", 12) == 0;
         browser = browser || (strncmp(envp[i], "BROWSER=", 8) == 0 && envp[i][8] != '\0');
     }
 
     char **env = xcalloc(count + 4, sizeof(env[0]));
     size_t n = 0;
     for (size_t i = 0; i < count; i++) {
-        if (strncmp(envp[i], "FOOT_SESSION=", 13) == 0 ||
-            strncmp(envp[i], "FOOTD_SOCKET=", 13) == 0)
+        if (strncmp(envp[i], "SHOE_SESSION=", 13) == 0 ||
+            strncmp(envp[i], "SHOED_SOCKET=", 13) == 0)
         {
             continue;
         }
@@ -1256,19 +1256,19 @@ session_environment(uint64_t id, char **envp)
         env[n++] = xstrdup(envp[i]);
     }
 
-    env[n++] = xasprintf("FOOT_SESSION=%016llx", (unsigned long long)id);
-    env[n++] = xasprintf("FOOTD_SOCKET=%s", footd.socket_path);
+    env[n++] = xasprintf("SHOE_SESSION=%016llx", (unsigned long long)id);
+    env[n++] = xasprintf("SHOED_SOCKET=%s", footd.socket_path);
 
     /*
      * A browser, for a program on a machine without a screen: the one
-     * where the window is (foot @ open), unless the user has set one
+     * where the window is (shoe @ open), unless the user has set one
      */
     if (remote && !browser && footd.stand_in != NULL)
-        env[n++] = xasprintf("BROWSER=%s/foot-open", footd.stand_in);
+        env[n++] = xasprintf("BROWSER=%s/shoe-open", footd.stand_in);
     return env;
 }
 
-/* `foot`, for the sessions' programs: a link to this footd, in a folder of its own */
+/* `shoe`, for the sessions' programs: a link to this shoed, in a folder of its own */
 static void
 stand_in_create(void)
 {
@@ -1282,8 +1282,8 @@ stand_in_create(void)
     char *dir = xasprintf("%.*s/bin", (int)(slash - footd.socket_path), footd.socket_path);
     bool ok = true;
 
-    /* (foot-open URL: foot @ open URL, for $BROWSER, which is a command's name) */
-    static const char *const names[] = {"foot", "foot-open"};
+    /* (shoe-open URL: shoe @ open URL, for $BROWSER, which is a command's name) */
+    static const char *const names[] = {"shoe", "shoe-open"};
     for (size_t i = 0; i < ALEN(names) && ok; i++) {
         char *path = xasprintf("%s/%s", dir, names[i]);
         char target[PATH_MAX];
@@ -1361,7 +1361,7 @@ session_create(uint64_t id, const char *cwd, const char *conf_path,
         argc++;
 
     for (size_t i = 0; envp[i] != NULL; i++)
-        s->window_there = s->window_there || strncmp(envp[i], "FOOT_REMOTE=", 12) == 0;
+        s->window_there = s->window_there || strncmp(envp[i], "SHOE_REMOTE=", 12) == 0;
 
     char **env = session_environment(id, envp);
     s->term = headless_term_new(
@@ -1443,14 +1443,14 @@ session_kill(struct session *s)
  * Else it says so (INSTALL_MARK, uname, and the old one's path or
  * "none"), and fails: footd is installed (remote_install()).
  */
-#define INSTALL_MARK "footd-install: "
+#define INSTALL_MARK "shoed-install: "
 
 static char *
 remote_command(void)
 {
     return xasprintf(
-        "sh -c 'for f in \"$HOME/.local/bin/footd\" "
-        "/Applications/foot.app/Contents/MacOS/footd $(command -v footd); do "
+        "sh -c 'for f in \"$HOME/.local/bin/shoed\" "
+        "/Applications/Shoe.app/Contents/MacOS/shoed $(command -v shoed); do "
         "[ -x \"$f\" ] || continue; "
         "[ \"$(\"$f\" --bridge-level 2>/dev/null)\" -ge %d ] 2>/dev/null && exec \"$f\" --bridge; "
         "old=$f; done; "
@@ -1459,28 +1459,28 @@ remote_command(void)
 }
 
 /*
- * footd (stdin; %lld: its size) to ~/.local/bin/footd, if all of it
+ * shoed (stdin; %lld: its size) to ~/.local/bin/shoed, if all of it
  * arrived (a connection that's lost on the way ends it like its end,
  * and the part that's there may well run), and it runs there
  */
 static const char install_command[] =
     "sh -c 'umask 022; d=\"$HOME/.local/bin\"; mkdir -p \"$d\" && "
-    "cat >\"$d/footd.new\" && "
-    "{ [ $(($(wc -c <\"$d/footd.new\"))) -eq %lld ] || "
-    "{ echo \"only a part of footd arrived\" >&2; false; }; } && "
-    "chmod 755 \"$d/footd.new\" && "
-    "\"$d/footd.new\" --bridge-level >/dev/null && mv -f \"$d/footd.new\" \"$d/footd\" || "
-    "{ rm -f \"$d/footd.new\"; exit 1; }'";
+    "cat >\"$d/shoed.new\" && "
+    "{ [ $(($(wc -c <\"$d/shoed.new\"))) -eq %lld ] || "
+    "{ echo \"only a part of shoed arrived\" >&2; false; }; } && "
+    "chmod 755 \"$d/shoed.new\" && "
+    "\"$d/shoed.new\" --bridge-level >/dev/null && mv -f \"$d/shoed.new\" \"$d/shoed\" || "
+    "{ rm -f \"$d/shoed.new\"; exit 1; }'";
 
 /*
- * ~/.local/bin/footd is removed, and its sessions end (footd's, and the
+ * ~/.local/bin/shoed is removed, and its sessions end (shoed's, and the
  * bridges'); and the shells' integration scripts (shell-integration.h)
  */
 static const char uninstall_command[] =
-    "sh -c 'f=\"$HOME/.local/bin/footd\"; "
-    "[ -e \"$f\" ] || { echo \"there is no ~/.local/bin/footd\" >&2; exit 1; }; "
-    "pkill -TERM -u \"$(id -u)\" -f \"/[.]local/bin/footd( |$)\"; rm -f \"$f\"; "
-    "s=\"${XDG_STATE_HOME:-$HOME/.local/state}/foot\"; rm -rf \"$s\"/sessions-*; "
+    "sh -c 'f=\"$HOME/.local/bin/shoed\"; "
+    "[ -e \"$f\" ] || { echo \"there is no ~/.local/bin/shoed\" >&2; exit 1; }; "
+    "pkill -TERM -u \"$(id -u)\" -f \"/[.]local/bin/shoed( |$)\"; rm -f \"$f\"; "
+    "s=\"${XDG_STATE_HOME:-$HOME/.local/state}/shoe\"; rm -rf \"$s\"/sessions-*; "
     "rm -rf \"$s/shell-integration\" \"$s/bin\" \"$s/dropped\"; "
     "rmdir \"$s\" 2>/dev/null; exit 0'";
 
@@ -1546,7 +1546,7 @@ ms_from_env(const char *name, int ms)
 static int
 check_timeout(void)
 {
-    return ms_from_env("FOOTD_CHECK_TIMEOUT", CHECK_TIMEOUT);
+    return ms_from_env("SHOED_CHECK_TIMEOUT", CHECK_TIMEOUT);
 }
 
 /* Arms 'timer' (a timerfd) to expire in 'ms'; 0: disarms it */
@@ -1720,7 +1720,7 @@ remote_maybe_idle(struct remote *r)
         return;
     if (r->idle_timer < 0 && (r->idle_timer = timer_new(&fdm_remote_idle, r)) < 0)
         return;
-    timer_set(r->idle_timer, ms_from_env("FOOTD_LINGER", LINGER));
+    timer_set(r->idle_timer, ms_from_env("SHOED_LINGER", LINGER));
 }
 
 /* How it is, for REMOTES */
@@ -2417,7 +2417,7 @@ remote_reconnect(struct remote *r)
     if (r->mux != NULL)
         return;
     r->stuck = false;
-    const int64_t wait = r->tried_at + ms_from_env("FOOTD_MIN_GAP", MIN_GAP) - now_ms();
+    const int64_t wait = r->tried_at + ms_from_env("SHOED_MIN_GAP", MIN_GAP) - now_ms();
     if (wait > 0)
         timer_set(r->timer, (int)wait);
     else
@@ -2475,7 +2475,7 @@ tell_window(struct remote_session *rs, const char *fmt, ...)
     char *what = xvasprintf(fmt, va);
     va_end(va);
 
-    char *text = xasprintf("\r\n\033[0;7m foot: %s \033[m\r\n", what);
+    char *text = xasprintf("\r\n\033[0;7m shoe: %s \033[m\r\n", what);
     if (write(rs->fd, text, strlen(text)) < 0)
         LOG_ERRNO("%s: failed to tell a window", rs->remote->host);
     free(text);
@@ -2843,13 +2843,13 @@ footd_for(const char *install, const char **error)
         strcmp(machine, "x86_64") == 0 || strcmp(machine, "amd64") == 0 ? "x86_64" :
         strcmp(machine, "aarch64") == 0 || strcmp(machine, "arm64") == 0 ? "aarch64" : NULL;
     if (arch == NULL || (strcmp(system, "Linux") != 0 && strcmp(system, "Darwin") != 0)) {
-        *error = "foot has no footd for it";
+        *error = "Shoe has no shoed for it";
         return NULL;
     }
 
     char *self = footd_own_path();
     if (self == NULL) {
-        *error = "this footd's executable isn't found";
+        *error = "this shoed's executable isn't found";
         return NULL;
     }
 
@@ -2863,16 +2863,16 @@ footd_for(const char *install, const char **error)
         return self;
     }
 
-    /* foot.app's: Contents/Resources (this one is in Contents/MacOS) */
+    /* Shoe.app's: Contents/Resources (this one is in Contents/MacOS) */
     char *slash = strrchr(self, '/');
     if (slash != NULL)
         *slash = '\0';
-    char *path = xasprintf("%s/../Resources/footd-%s-%s", self,
+    char *path = xasprintf("%s/../Resources/shoed-%s-%s", self,
                            strcmp(system, "Linux") == 0 ? "linux" : "macos", arch);
     free(self);
 
     if (access(path, R_OK) < 0) {
-        *error = "this foot has no footd for it (foot.app has, when built with Docker)";
+        *error = "this Shoe has no shoed for it (Shoe.app has, when built with Docker)";
         free(path);
         return NULL;
     }
@@ -2884,8 +2884,8 @@ static void
 ask_install(struct remote_session *rs)
 {
     const struct remote *r = rs->remote;
-    tell_window(rs, "foot's footd isn't on %s (%s) yet. Press Enter to install it: "
-                "one file, ~/.local/bin/footd, no sudo. Or close this window.",
+    tell_window(rs, "Shoe's shoed isn't on %s (%s) yet. Press Enter to install it: "
+                "one file, ~/.local/bin/shoed, no sudo. Or close this window.",
                 r->host, r->install);
 }
 
@@ -2941,7 +2941,7 @@ installer_exited(struct reaper *reaper, pid_t pid, int status, void *data)
 
     LOG_WARN("%s: failed to install footd", r->host);
     r->stuck = true;
-    tell_windows(r, "failed to install footd on %s%s%s; type to try again", r->host, WHY(r));
+    tell_windows(r, "failed to install shoed on %s%s%s; type to try again", r->host, WHY(r));
     remotes_changed();
 }
 
@@ -2965,7 +2965,7 @@ remote_install(struct remote *r)
         if (error == NULL)
             error = strerror(errno);
         LOG_ERR("%s: can't install footd (%s): %s", r->host, r->install, error);
-        tell_windows(r, "can't install footd on %s (%s): %s; type to try again",
+        tell_windows(r, "can't install shoed on %s (%s): %s; type to try again",
                      r->host, r->install, error);
         free(path);
         free(r->install);
@@ -2977,7 +2977,7 @@ remote_install(struct remote *r)
 
     LOG_INFO("%s: installing %s", r->host, path);
     r->refused = false;
-    tell_windows(r, "%s footd on %s…", r->outdated ? "updating" : "installing", r->host);
+    tell_windows(r, "%s shoed on %s…", r->outdated ? "updating" : "installing", r->host);
 
     free(r->error);
     r->error = NULL;
@@ -2994,7 +2994,7 @@ remote_install(struct remote *r)
         free(r->install);
         r->install = NULL;
         r->stuck = true;
-        tell_windows(r, "failed to install footd on %s; type to try again", r->host);
+        tell_windows(r, "failed to install shoed on %s; type to try again", r->host);
     }
     remotes_changed();
 }
@@ -3058,7 +3058,7 @@ remote_uninstall(struct remote *r, struct client *c)
         if (rs->remote != r)
             continue;
         if (rs->client != NULL)
-            send_failed(rs->client, rs->id, rs->token, "footd was removed there");
+            send_failed(rs->client, rs->id, rs->token, "shoed was removed there");
         remote_session_free(rs);
     }
 
@@ -3256,7 +3256,7 @@ ssh_environment(struct remote *r)
     size_t n = 0;
     for (size_t i = 0; i < count; i++) {
         if (strncmp(environ[i], "SSH_ASKPASS", 11) != 0 &&
-            strncmp(environ[i], "FOOTD_ASKPASS", 13) != 0)
+            strncmp(environ[i], "SHOED_ASKPASS", 13) != 0)
         {
             env[n++] = xstrdup(environ[i]);
         }
@@ -3267,8 +3267,8 @@ ssh_environment(struct remote *r)
     if (self != NULL && footd.socket_path != NULL) {
         env[n++] = xasprintf("SSH_ASKPASS=%s", self);
         env[n++] = xstrdup("SSH_ASKPASS_REQUIRE=force");
-        env[n++] = xasprintf("FOOTD_ASKPASS=%s", footd.socket_path);
-        env[n++] = xasprintf("FOOTD_ASKPASS_TOKEN=%" PRIx64, r->token);
+        env[n++] = xasprintf("SHOED_ASKPASS=%s", footd.socket_path);
+        env[n++] = xasprintf("SHOED_ASKPASS_TOKEN=%" PRIx64, r->token);
     }
     free(self);
     return env;
@@ -3479,7 +3479,7 @@ spawn_ssh(struct remote *r, int in, int out, const char *command, reaper_cb exit
     fcntl(log[1], F_SETFD, FD_CLOEXEC);
 
     /* $FOOTD_SSH: instead of ssh (e.g. tests) */
-    const char *ssh = getenv("FOOTD_SSH");
+    const char *ssh = getenv("SHOED_SSH");
     if (ssh == NULL || ssh[0] == '\0')
         ssh = "ssh";
 
@@ -3885,21 +3885,21 @@ command_pass_on(struct client *from, struct remote *remote, uint64_t from_id,
     if (remote != NULL) {
         const struct remote_session *rs = remote_session_find(session);
         if (rs == NULL || rs->remote != remote)
-            error = "not in a terminal of foot's";
+            error = "not in a terminal of Shoe's";
         else
             cmd.to = rs->client;
     } else {
         const struct session *s = session_find(session);
         if (s == NULL)
-            error = "not in a terminal of foot's";
+            error = "not in a terminal of Shoe's";
         else
             cmd.to = s->attachment != NULL ? s->attachment->client : NULL;
     }
 
     if (error == NULL && cmd.to == NULL)
-        error = "no window of foot's shows this terminal now";
+        error = "no window of Shoe's shows this terminal now";
     else if (error == NULL && !cmd.to->commands)
-        error = "the foot that shows this terminal is an older one: it's not to be asked";
+        error = "the Shoe that shows this terminal is an older one: it's not to be asked";
 
     if (error != NULL) {
         command_answer(&cmd, true, EXIT_FAILURE, NULL, 0, error);
@@ -3970,7 +3970,7 @@ commands_unanswered(const struct client *to)
     tll_foreach(footd.commands, it) {
         if (it->item.to == to) {
             command_answer(&it->item, true, EXIT_FAILURE, NULL, 0,
-                           "foot is gone (or the connection to it)");
+                           "Shoe is gone (or the connection to it)");
             tll_remove(footd.commands, it);
         }
     }
@@ -5236,16 +5236,16 @@ print_usage(const char *prog)
     printf(
         "Usage: %s [OPTIONS...]\n"
         "\n"
-        "foot's sessions (foot starts it when needed).\n"
+        "Shoe's sessions (Shoe starts it when needed).\n"
         "\n"
         "Options:\n"
-        "  -s,--socket=PATH         the socket to listen on (default: foot's)\n"
+        "  -s,--socket=PATH         the socket to listen on (default: Shoe's)\n"
         "  -f,--listen-fd=FD        listen on this socket (already bound)\n"
         "  -d,--log-level={info|warning|error|none}  log level (warning)\n"
         "  -l,--log-to-stderr       log to stderr, not the system log\n"
-        "  -b,--bridge              for footd on another machine, over SSH: its\n"
-        "                           sessions on the footd here (stdin, stdout)\n"
-        "     --bridge-level        what --bridge can do (a number), for that footd\n"
+        "  -b,--bridge              for shoed on another machine, over SSH: its\n"
+        "                           sessions on the shoed here (stdin, stdout)\n"
+        "     --bridge-level        what --bridge can do (a number), for that shoed\n"
         "  -v,--version             show the version number and quit\n",
         prog);
 }
@@ -5267,7 +5267,7 @@ foot_stand_in(char *const *argv)
         if (dir[0] != '/')
             continue;
 
-        char *candidate = xasprintf("%s/foot", dir);
+        char *candidate = xasprintf("%s/shoe", dir);
         char *real = realpath(candidate, NULL);
         if (real != NULL && (own == NULL || strcmp(real, own) != 0) &&
             access(candidate, X_OK) == 0)
@@ -5280,8 +5280,8 @@ foot_stand_in(char *const *argv)
 
     free(dirs);
     free(own);
-    fprintf(stderr, "foot: this is footd, for foot's windows on other machines: "
-                    "there's foot @ COMMAND here (foot @ --help)\n");
+    fprintf(stderr, "shoe: this is shoed, for Shoe's windows on other machines: "
+                    "there's shoe @ COMMAND here (shoe @ --help)\n");
     return EXIT_FAILURE;
 }
 
@@ -5301,26 +5301,26 @@ main(int argc, char *const *argv)
     };
 
     /*
-     * foot @ COMMAND, for a session's programs: where there's no foot
-     * (another machine), footd is `foot` for them (see
+     * shoe @ COMMAND, for a session's programs: where there's no shoe
+     * (another machine), shoed is `shoe` for them (see
      * session_environment()), and asks the one whose window it is
      */
     const char *name = strrchr(argv[0], '/');
     name = name != NULL ? name + 1 : argv[0];
-    if (strcmp(name, "foot-open") == 0) {
+    if (strcmp(name, "shoe-open") == 0) {
         /* $BROWSER (see session_environment()): never dispatch arbitrary `@` commands */
         char *const open[] = {"open", argc >= 2 ? argv[1] : NULL, NULL};
         return control_client_via_footd(argc >= 2 ? 2 : 1, open);
     }
     if (argc >= 2 && strcmp(argv[1], "@") == 0)
         return control_client_via_footd(argc - 2, argv + 2);
-    if (strcmp(name, "foot") == 0)
+    if (strcmp(name, "shoe") == 0)
         return foot_stand_in(argv);
 
-    /* ssh's SSH_ASKPASS (see spawn_ssh()): footd PROMPT */
-    const char *askpass = getenv("FOOTD_ASKPASS");
+    /* ssh's SSH_ASKPASS (see spawn_ssh()): shoed PROMPT */
+    const char *askpass = getenv("SHOED_ASKPASS");
     if (askpass != NULL && argc == 2 && argv[1][0] != '-')
-        return footd_askpass(askpass, getenv("FOOTD_ASKPASS_TOKEN"), argv[1]);
+        return footd_askpass(askpass, getenv("SHOED_ASKPASS_TOKEN"), argv[1]);
 
     const char *socket_path = NULL;
     int listen_fd = -1;
@@ -5362,7 +5362,7 @@ main(int argc, char *const *argv)
             return EXIT_SUCCESS;
 
         case 'v':
-            printf("footd version %s\n", FOOT_VERSION);
+            printf("shoed %s (foot %s)\n", SHOE_VERSION, FOOT_VERSION);
             return EXIT_SUCCESS;
 
         case 'h':

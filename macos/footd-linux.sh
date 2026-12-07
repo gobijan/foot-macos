@@ -16,7 +16,7 @@ out=${1:?usage: $0 DIR}
 root=$(cd "$(dirname "$0")/.." && pwd)
 
 if ! docker info >/dev/null 2>&1; then
-    echo "footd-linux.sh: Docker isn't running: foot.app won't have footd for Linux" >&2
+    echo "footd-linux.sh: Docker isn't running: Shoe.app won't have shoed for Linux" >&2
     exit 0
 fi
 
@@ -33,7 +33,7 @@ sources="$sources macos/embed-file.py macos/shell-integration macos/agents"
 key=$(cd "$root" && set -f && git ls-files -z -- $sources | xargs -0 shasum | shasum | cut -c1-16)
 
 for arch in x86_64 aarch64; do
-    bin=$out/footd-linux-$arch
+    bin=$out/shoed-linux-$arch
     if [ -f "$bin" ] && [ "$(cat "$bin.key" 2>/dev/null)" = "$key" ]; then
         continue
     fi
@@ -43,7 +43,7 @@ for arch in x86_64 aarch64; do
     aarch64) platform=linux/arm64 ;;
     esac
 
-    echo "footd-linux.sh: building footd for Linux $arch"
+    echo "footd-linux.sh: building shoed for Linux $arch"
     rm -f "$bin" "$bin.key"
     docker run --rm --platform "$platform" -e ARCH="$arch" \
         -v "$root":/src:ro -v "$out":/out alpine:3.22 sh -c '
@@ -60,11 +60,11 @@ meson setup /tmp/build /tmp/src --buildtype=release -Dtests=false \
     tail -30 /tmp/build.log
     exit 1
 }
-ninja -C /tmp/build macos/footd >/tmp/build.log 2>&1 || {
+ninja -C /tmp/build macos/shoed >/tmp/build.log 2>&1 || {
     grep -E "error|FAILED" /tmp/build.log | head -30
     exit 1
 }
-strip -o "/out/footd-linux-$ARCH" /tmp/build/macos/footd
+strip -o "/out/shoed-linux-$ARCH" /tmp/build/macos/shoed
 '
     echo "$key" >"$bin.key"
 done

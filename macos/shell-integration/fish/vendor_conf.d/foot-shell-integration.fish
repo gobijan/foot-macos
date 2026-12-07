@@ -6,18 +6,18 @@
 # fish 4 does all of the rest itself; this is for older ones.
 # macos-shell-integration=no in foot.ini turns this off.
 
-if set -q FOOT_FISH_XDG_DATA_DIR
-    if set -q FOOT_FISH_XDG_UNSET
+if set -q SHOE_FISH_XDG_DATA_DIR
+    if set -q SHOE_FISH_XDG_UNSET
         set -e -g XDG_DATA_DIRS
     else if set -q XDG_DATA_DIRS
         set -l dirs (string split : -- $XDG_DATA_DIRS)
-        if set -l i (contains -i -- $FOOT_FISH_XDG_DATA_DIR $dirs)
+        if set -l i (contains -i -- $SHOE_FISH_XDG_DATA_DIR $dirs)
             set -e dirs[$i]
         end
         set -g -x XDG_DATA_DIRS (string join : -- $dirs)
     end
-    set -e -g FOOT_FISH_XDG_DATA_DIR
-    set -e -g FOOT_FISH_XDG_UNSET
+    set -e -g SHOE_FISH_XDG_DATA_DIR
+    set -e -g SHOE_FISH_XDG_UNSET
 end
 
 if status is-interactive; and string match -rq '^[1-3]\.' -- $version

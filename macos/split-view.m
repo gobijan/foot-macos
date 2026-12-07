@@ -65,7 +65,7 @@
 #define CLOSE_FADE_DURATION .146
 
 /* What a pane's handle puts on the pasteboard (the pane is the drag's source) */
-static NSPasteboardType const pane_pasteboard_type = @"io.github.gobijan.foot.pane";
+static NSPasteboardType const pane_pasteboard_type = @"io.github.gobijan.shoe.pane";
 
 static FootView *
 view_of(const struct wl_window *win)
@@ -1597,7 +1597,7 @@ drop_side(NSPoint p, struct split_rect r)
         [view_of(old) resetInputMethod];
 
     self.window.title = win->title != NULL
-        ? [NSString stringWithUTF8String:win->title] : @"foot";
+        ? [NSString stringWithUTF8String:win->title] : @"Shoe";
 
     [self updateDecorations];
     tabs_window_colors_changed(win);

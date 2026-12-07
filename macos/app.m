@@ -699,7 +699,7 @@ wayl_prepare_environment(void)
      * started from a shell exits with them, as upstream. Unless a
      * footd is given (e.g. for testing).
      */
-    const char *sessions_socket = getenv("FOOT_SESSIONS_SOCKET");
+    const char *sessions_socket = getenv("SHOE_SESSIONS_SOCKET");
     sessions_enable(app.launched_as_app ||
                     (sessions_socket != NULL && sessions_socket[0] != '\0'));
     login_init();
@@ -1150,23 +1150,23 @@ create_menu(void)
     /* Application menu */
     {
         NSMenuItem *item = [[NSMenuItem alloc] init];
-        NSMenu *menu = [[NSMenu alloc] initWithTitle:@"foot"];
+        NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Shoe"];
 
-        [menu addItem:menu_item(@"About foot", @selector(orderFrontStandardAboutPanel:), @"", 0)];
+        [menu addItem:menu_item(@"About Shoe", @selector(orderFrontStandardAboutPanel:), @"", 0)];
         NSMenuItem *updates = updates_menu_item();
         if (updates != nil)
             [menu addItem:updates];
         [menu addItem:[NSMenuItem separatorItem]];
-        /* What's chosen there is written to foot.ini; and the file itself */
+        /* What's chosen there is written to shoe.ini; and the file itself */
         [menu addItem:settings_menu_item()];
-        [menu addItem:menu_item(@"Edit foot.ini…", @selector(openSettings:), @",", cmd)];
+        [menu addItem:menu_item(@"Edit shoe.ini…", @selector(openSettings:), @",", cmd)];
         [menu addItem:menu_item(@"Reload Configuration", @selector(reloadConfiguration:), @",",
                                 cmd | NSEventModifierFlagShift)];
-        /* The menus' keys, to foot.ini's [macos-shortcuts] (shortcuts.m) */
+        /* The menus' keys, to shoe.ini's [macos-shortcuts] (shortcuts.m) */
         [menu addItem:menu_item(@"Change a Shortcut…", @selector(changeShortcut:), @"", 0)];
         [menu addItem:menu_item(@"Secure Keyboard Entry", @selector(toggleSecureInput:), @"", 0)];
-        /* Their skill for foot @ (agents.m) */
-        [menu addItem:menu_item(@"Set Up foot for Agents…", @selector(setUpAgents:), @"", 0)];
+        /* Their skill for shoe @ (agents.m) */
+        [menu addItem:menu_item(@"Set Up Shoe for Agents…", @selector(setUpAgents:), @"", 0)];
         [menu addItem:[NSMenuItem separatorItem]];
 
         NSMenuItem *services = menu_item(@"Services", nil, @"", 0);
@@ -1176,12 +1176,12 @@ create_menu(void)
         [menu addItem:services];
         [menu addItem:[NSMenuItem separatorItem]];
 
-        [menu addItem:menu_item(@"Hide foot", @selector(hide:), @"h", cmd)];
+        [menu addItem:menu_item(@"Hide Shoe", @selector(hide:), @"h", cmd)];
         [menu addItem:menu_item(@"Hide Others", @selector(hideOtherApplications:), @"h",
                                 cmd | NSEventModifierFlagOption)];
         [menu addItem:menu_item(@"Show All", @selector(unhideAllApplications:), @"", 0)];
         [menu addItem:[NSMenuItem separatorItem]];
-        [menu addItem:menu_item(@"Quit foot", @selector(terminate:), @"q", cmd)];
+        [menu addItem:menu_item(@"Quit Shoe", @selector(terminate:), @"q", cmd)];
 
         /* What runs in foot ends too (as without sessions) */
         [menu addItem:menu_item(@"Quit and End Sessions", @selector(quitEndingSessions:),
@@ -1216,7 +1216,7 @@ create_menu(void)
         app.port_item.hidden = YES;
         [menu addItem:app.port_item];
 
-        app.uninstall_item = menu_item(@"Remove footd…", @selector(removeFootd:), @"", 0);
+        app.uninstall_item = menu_item(@"Remove shoed…", @selector(removeFootd:), @"", 0);
         app.uninstall_item.hidden = YES;
         [menu addItem:app.uninstall_item];
 
@@ -1397,8 +1397,8 @@ ask_host(bool tab)
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = tab ? @"New Tab on Another Machine" : @"New Window on Another Machine";
     alert.informativeText = @"As for ssh: user@host, or a host in ~/.ssh/config, "
-        "with your SSH key (or foot asks for the password). foot needs its footd there: "
-        "if it's missing, the window offers to install it (~/.local/bin/footd, no sudo).";
+        "with your SSH key (or Shoe asks for the password). Shoe needs its shoed there: "
+        "if it's missing, the window offers to install it (~/.local/bin/shoed, no sudo).";
     [alert addButtonWithTitle:@"Connect"];
     [alert addButtonWithTitle:@"Cancel"];
 
@@ -1418,10 +1418,10 @@ app_open_on(NSString *host, bool tab)
 {
     if (host != nil && !sessions_remote_supported()) {
         NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = @"Sessions on other machines need a newer footd";
-        alert.informativeText = @"The footd running now was started by an older foot. "
+        alert.messageText = @"Sessions on other machines need a newer shoed";
+        alert.informativeText = @"The shoed running now was started by an older Shoe. "
             "It keeps running until its sessions have ended: Quit and End Sessions "
-            "(Option+Cmd+Q) ends them, and the next foot starts a new footd.";
+            "(Option+Cmd+Q) ends them, and the next Shoe starts a new shoed.";
         [alert runModal];
         return;
     }
@@ -1540,7 +1540,7 @@ fill_hosts_menu(NSMenu *menu, bool tab)
     NSString *address = host != NULL ? [NSString stringWithUTF8String:host] : nil;
     app.uninstall_item.hidden = address == nil;
     if (address != nil) {
-        app.uninstall_item.title = [NSString stringWithFormat:@"Remove footd from %@…",
+        app.uninstall_item.title = [NSString stringWithFormat:@"Remove shoed from %@…",
                                     connections_title(address)];
         app.uninstall_item.representedObject = address;
     }
@@ -1562,8 +1562,8 @@ footd_uninstalled(const char *host, const char *error, void *data)
     dispatch_async(dispatch_get_main_queue(), ^{
         NSAlert *alert = [[NSAlert alloc] init];
         alert.messageText = e == nil
-            ? [NSString stringWithFormat:@"footd was removed from %@", h]
-            : [NSString stringWithFormat:@"Failed to remove footd from %@", h];
+            ? [NSString stringWithFormat:@"shoed was removed from %@", h]
+            : [NSString stringWithFormat:@"Failed to remove shoed from %@", h];
         alert.informativeText = e == nil
             ? @"A new window there installs it again (after asking)." : e;
         if (e != nil)
@@ -1588,8 +1588,8 @@ void
 app_remove_footd(NSString *host)
 {
     NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = [NSString stringWithFormat:@"Remove footd from %@?", connections_title(host)];
-    alert.informativeText = @"foot's footd (~/.local/bin/footd) is removed there. All "
+    alert.messageText = [NSString stringWithFormat:@"Remove shoed from %@?", connections_title(host)];
+    alert.informativeText = @"Shoe's shoed (~/.local/bin/shoed) is removed there. All "
         "sessions there end, also those of other computers, and their windows close.";
     alert.alertStyle = NSAlertStyleWarning;
     [alert addButtonWithTitle:@"Remove"];
@@ -1599,10 +1599,10 @@ app_remove_footd(NSString *host)
 
     if (!sessions_uninstall(host.UTF8String, &footd_uninstalled, NULL)) {
         NSAlert *old = [[NSAlert alloc] init];
-        old.messageText = @"Removing footd needs a newer footd";
-        old.informativeText = @"The footd running now was started by an older foot. "
+        old.messageText = @"Removing shoed needs a newer shoed";
+        old.informativeText = @"The shoed running now was started by an older Shoe. "
             "It keeps running until its sessions have ended: Quit and End Sessions "
-            "(Option+Cmd+Q) ends them, and the next foot starts a new footd.";
+            "(Option+Cmd+Q) ends them, and the next Shoe starts a new shoed.";
         [old runModal];
     }
 }

@@ -71,7 +71,7 @@ themes_dir(void)
     NSString *exe_dir = bundle.executablePath.stringByDeletingLastPathComponent;
 
     for (NSString *dir in @[[bundle.resourcePath stringByAppendingPathComponent:@"themes"],
-                            [exe_dir stringByAppendingPathComponent:@"foot.app/Contents/Resources/themes"]])
+                            [exe_dir stringByAppendingPathComponent:@"Shoe.app/Contents/Resources/themes"]])
     {
         BOOL is_dir = NO;
         if ([[NSFileManager defaultManager] fileExistsAtPath:dir isDirectory:&is_dir] && is_dir)

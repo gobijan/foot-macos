@@ -38,8 +38,8 @@
 - (void)setTitlebarColor:(NSColor *)color;
 @end
 
-static NSToolbarItemIdentifier const title_item = @"io.github.gobijan.foot.title";
-static NSUserInterfaceItemIdentifier const tab_bar_identifier = @"io.github.gobijan.foot.tab-bar";
+static NSToolbarItemIdentifier const title_item = @"io.github.gobijan.shoe.title";
+static NSUserInterfaceItemIdentifier const tab_bar_identifier = @"io.github.gobijan.shoe.tab-bar";
 
 /* The window buttons' width, left of the tabs */
 #define WINDOW_BUTTONS_WIDTH 70
@@ -360,7 +360,7 @@ find_superview(NSView *view, NSString *name)
      */
     self.titleVisibility = NSWindowTitleHidden;
 
-    _titleLabel = [FootTitleLabel labelWithString:@"foot"];
+    _titleLabel = [FootTitleLabel labelWithString:@"Shoe"];
     _titleLabel.font = [NSFont titleBarFontOfSize:0];
     _titleLabel.alignment = NSTextAlignmentCenter;
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -372,7 +372,7 @@ find_superview(NSView *view, NSString *name)
      * shown or not), and this one isn't shown in full screen without tabs
      */
     NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:
-        [@"io.github.gobijan.foot.toolbar." stringByAppendingString:NSUUID.UUID.UUIDString]];
+        [@"io.github.gobijan.shoe.toolbar." stringByAppendingString:NSUUID.UUID.UUIDString]];
     toolbar.delegate = self;
     toolbar.centeredItemIdentifiers = [NSSet setWithObject:title_item];
     toolbar.allowsUserCustomization = NO;

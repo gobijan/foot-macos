@@ -23,7 +23,8 @@
  * (session_prompt_is_one_time()): that's asked for each time.
  */
 
-static NSString *const keychain_service = @"foot SSH";
+static NSString *const keychain_service = @"Shoe SSH";
+static NSString *const legacy_keychain_service = @"foot SSH";
 
 /* Those asked, by ID (sheets) */
 static NSMutableDictionary<NSNumber *, NSAlert *> *asking;
@@ -35,11 +36,11 @@ static NSMutableDictionary<NSNumber *, NSAlert *> *asking;
  * forgotten, still).
  */
 static NSMutableDictionary *
-keychain_query(NSString *host, NSString *prompt, bool old)
+keychain_query(NSString *service, NSString *host, NSString *prompt, bool old)
 {
     return [@{
         (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
-        (__bridge id)kSecAttrService: keychain_service,
+        (__bridge id)kSecAttrService: service,
         (__bridge id)kSecAttrAccount:
             old ? host : [NSString stringWithFormat:@"%@ (%@)", host, prompt],
         (__bridge id)kSecAttrComment: prompt,
@@ -49,15 +50,17 @@ keychain_query(NSString *host, NSString *prompt, bool old)
 static NSString *
 keychain_find(NSString *host, NSString *prompt)
 {
-    for (int old = 0; old < 2; old++) {
-        NSMutableDictionary *query = keychain_query(host, prompt, old);
-        query[(__bridge id)kSecReturnData] = @YES;
-        query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
+    for (NSString *service in @[keychain_service, legacy_keychain_service]) {
+        for (int old = 0; old < 2; old++) {
+            NSMutableDictionary *query = keychain_query(service, host, prompt, old);
+            query[(__bridge id)kSecReturnData] = @YES;
+            query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
 
-        CFTypeRef data = NULL;
-        if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &data) == errSecSuccess) {
-            return [[NSString alloc] initWithData:(__bridge_transfer NSData *)data
-                                         encoding:NSUTF8StringEncoding];
+            CFTypeRef data = NULL;
+            if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &data) == errSecSuccess) {
+                return [[NSString alloc] initWithData:(__bridge_transfer NSData *)data
+                                             encoding:NSUTF8StringEncoding];
+            }
         }
     }
     return nil;
@@ -66,8 +69,10 @@ keychain_find(NSString *host, NSString *prompt)
 static void
 keychain_forget(NSString *host, NSString *prompt)
 {
-    for (int old = 0; old < 2; old++)
-        SecItemDelete((__bridge CFDictionaryRef)keychain_query(host, prompt, old));
+    for (NSString *service in @[keychain_service, legacy_keychain_service]) {
+        for (int old = 0; old < 2; old++)
+            SecItemDelete((__bridge CFDictionaryRef)keychain_query(service, host, prompt, old));
+    }
 }
 
 static void
@@ -75,8 +80,8 @@ keychain_keep(NSString *host, NSString *prompt, NSString *answer)
 {
     keychain_forget(host, prompt);
 
-    NSMutableDictionary *item = keychain_query(host, prompt, false);
-    item[(__bridge id)kSecAttrLabel] = [NSString stringWithFormat:@"foot: %@", host];
+    NSMutableDictionary *item = keychain_query(keychain_service, host, prompt, false);
+    item[(__bridge id)kSecAttrLabel] = [NSString stringWithFormat:@"Shoe: %@", host];
     item[(__bridge id)kSecValueData] = [answer dataUsingEncoding:NSUTF8StringEncoding];
     const OSStatus status = SecItemAdd((__bridge CFDictionaryRef)item, NULL);
     if (status != errSecSuccess)

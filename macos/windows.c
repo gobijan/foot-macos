@@ -122,12 +122,12 @@ new_terminal(struct new_window_context *ctx, const char *cwd,
 
     conf->hold_at_exit = conf->hold_at_exit || hold;
 
-    /* spawn-terminal's foot: with this one's configuration file */
-    const char *const foot_argv[] = {"foot", "--config", conf->conf_path};
+    /* spawn-terminal's shoe: with this one's configuration file */
+    const char *const foot_argv[] = {"shoe", "--config", conf->conf_path};
     const int foot_argc = conf->conf_path != NULL ? 3 : 1;
 
     /* The terminal destroys itself when done; then we free its config */
-    if (term_init(conf, ctx->fdm, ctx->reaper, ctx->wayl, "foot", cwd, NULL,
+    if (term_init(conf, ctx->fdm, ctx->reaper, ctx->wayl, "shoe", cwd, NULL,
                   NULL, argc, argv, envp, foot_argc, foot_argv,
                   &window_config_free, conf) == NULL)
     {
@@ -188,11 +188,27 @@ settings_path(const struct new_window_context *ctx)
         return xstrdup(ctx->conf_path);
 
     const char *xdg_config_home = getenv("XDG_CONFIG_HOME");
-    if (xdg_config_home != NULL && xdg_config_home[0] != '\0')
-        return xstrjoin(xdg_config_home, "/foot/foot.ini");
-
     const char *home = getenv("HOME");
-    return home != NULL ? xstrjoin(home, "/.config/foot/foot.ini") : NULL;
+    char *shoe_path = NULL;
+    char *foot_path = NULL;
+
+    if (xdg_config_home != NULL && xdg_config_home[0] != '\0') {
+        shoe_path = xstrjoin(xdg_config_home, "/shoe/shoe.ini");
+        foot_path = xstrjoin(xdg_config_home, "/foot/foot.ini");
+    } else if (home != NULL) {
+        shoe_path = xstrjoin(home, "/.config/shoe/shoe.ini");
+        foot_path = xstrjoin(home, "/.config/foot/foot.ini");
+    } else {
+        return NULL;
+    }
+
+    if (access(shoe_path, F_OK) == 0 || access(foot_path, F_OK) != 0) {
+        free(foot_path);
+        return shoe_path;
+    }
+
+    free(shoe_path);
+    return foot_path;
 }
 
 char *
@@ -242,7 +258,7 @@ windows_create_settings(const char *path)
     return true;
 }
 
-#define EDITOR_MARK "foot-editor:"
+#define EDITOR_MARK "shoe-editor:"
 
 /*
  * What the shell printed for get_editor(): $VISUAL's line and $EDITOR's

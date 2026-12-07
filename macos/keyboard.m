@@ -283,7 +283,7 @@ keyboard_keymap_create(size_t *len)
 
     append(&buf, len, &size,
            "xkb_keymap {\n"
-           "xkb_keycodes \"foot-macos\" {\n"
+           "xkb_keycodes \"shoe\" {\n"
            "    minimum = 8;\n"
            "    maximum = 255;\n");
 
@@ -298,7 +298,7 @@ keyboard_keymap_create(size_t *len)
     append(&buf, len, &size,
            "    indicator 1 = \"Caps Lock\";\n"
            "};\n"
-           "xkb_types \"foot-macos\" {\n"
+           "xkb_types \"shoe\" {\n"
            "    virtual_modifiers Alt=Mod1,Meta=Mod1,Super=Mod4,LevelThree=Mod5,NumLock=Mod2;\n"
            "    type \"ONE_LEVEL\" {\n"
            "        modifiers = none;\n"
@@ -343,10 +343,10 @@ keyboard_keymap_create(size_t *len)
            "        level_name[Level4] = \"Shift Option\";\n"
            "    };\n"
            "};\n"
-           "xkb_compat \"foot-macos\" {\n"
+           "xkb_compat \"shoe\" {\n"
            "    virtual_modifiers Alt=Mod1,Meta=Mod1,Super=Mod4,LevelThree=Mod5,NumLock=Mod2;\n"
            "};\n"
-           "xkb_symbols \"foot-macos\" {\n"
+           "xkb_symbols \"shoe\" {\n"
            "    name[Group1] = \"%s\";\n", name);
 
     for (uint16_t kc = 0; kc < 128; kc++) {

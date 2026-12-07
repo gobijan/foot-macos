@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>foot</string>
+	<string>Shoe</string>
 	<key>CFBundleExecutable</key>
-	<string>foot</string>
+	<string>shoe</string>
 	<key>CFBundleIconFile</key>
-	<string>foot</string>
+	<string>shoe</string>
 	<key>CFBundleIdentifier</key>
 	<string>@bundle_id@</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>foot</string>
+	<string>Shoe</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -68,12 +68,12 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>New foot Window Here</string>
+				<string>New Shoe Window Here</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>openWindow</string>
 			<key>NSPortName</key>
-			<string>foot</string>
+			<string>Shoe</string>
 			<key>NSRequiredContext</key>
 			<dict/>
 			<key>NSSendFileTypes</key>
@@ -85,12 +85,12 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>New foot Tab Here</string>
+				<string>New Shoe Tab Here</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>openTab</string>
 			<key>NSPortName</key>
-			<string>foot</string>
+			<string>Shoe</string>
 			<key>NSRequiredContext</key>
 			<dict/>
 			<key>NSSendFileTypes</key>
@@ -101,38 +101,38 @@
 	</array>
 
 	<key>NSHumanReadableCopyright</key>
-	<string>foot is written by Daniel Eklöf and contributors. macOS port by Bijan Rahnema. MIT license.</string>
+	<string>Shoe by Bijan Rahnema. Built on foot by Daniel Eklöf and contributors. MIT license.</string>
 
 	<!-- Programs running in the terminal inherit its privacy permissions -->
 	<key>NSAppleEventsUsageDescription</key>
-	<string>A program running in foot wants to control another application.</string>
+	<string>A program running in Shoe wants to control another application.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>A program running in foot wants to use Bluetooth.</string>
+	<string>A program running in Shoe wants to use Bluetooth.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>A program running in foot wants to use the camera.</string>
+	<string>A program running in Shoe wants to use the camera.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>A program running in foot wants to use the microphone.</string>
+	<string>A program running in Shoe wants to use the microphone.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>A program running in foot wants to access your contacts.</string>
+	<string>A program running in Shoe wants to access your contacts.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>A program running in foot wants to access your calendars.</string>
+	<string>A program running in Shoe wants to access your calendars.</string>
 	<key>NSRemindersUsageDescription</key>
-	<string>A program running in foot wants to access your reminders.</string>
+	<string>A program running in Shoe wants to access your reminders.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>A program running in foot wants to access your photos.</string>
+	<string>A program running in Shoe wants to access your photos.</string>
 	<key>NSLocationUsageDescription</key>
-	<string>A program running in foot wants to use your location.</string>
+	<string>A program running in Shoe wants to use your location.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>A program running in foot wants to access the local network.</string>
+	<string>A program running in Shoe wants to access the local network.</string>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>A program running in foot wants to access files on your Desktop.</string>
+	<string>A program running in Shoe wants to access files on your Desktop.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>A program running in foot wants to access files in your Documents folder.</string>
+	<string>A program running in Shoe wants to access files in your Documents folder.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>A program running in foot wants to access files in your Downloads folder.</string>
+	<string>A program running in Shoe wants to access files in your Downloads folder.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>A program running in foot wants to access files on a network volume.</string>
+	<string>A program running in Shoe wants to access files on a network volume.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>A program running in foot wants to access files on a removable volume.</string>
+	<string>A program running in Shoe wants to access files on a removable volume.</string>
 </dict>
 </plist>

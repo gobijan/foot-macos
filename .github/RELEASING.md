@@ -1,14 +1,14 @@
-# Releasing foot for macOS
+# Releasing Shoe
 
-A release is a GitHub release with the notarized, universal `foot.app`
+A release is a GitHub release with the notarized, universal `Shoe.app`
 (zipped) and the Sparkle appcast, plus the Homebrew cask in
 [gobijan/homebrew-tap](https://github.com/gobijan/homebrew-tap). It's
 made on a Mac, with `make publish`; the signing keys stay in its
 keychain.
 
-Versions are `<upstream version>-macos.<n>`, e.g. `1.28.0-macos.1`;
-the git tag is the version. `<n>` starts at 1 for every upstream
-version.
+Versions are independent semver (`<major>.<minor>.<patch>`, e.g.
+`0.1.0`), defined as `shoe_version` in `macos/meson.build`; the git tag
+is the version.
 
 ## Once
 
@@ -42,7 +42,7 @@ version.
    build-release/sparkle-*/bin/generate_keys --account foot-macos -x sparkle-private-key
    ```
 
-   Without it, no update can be signed: foot.app only installs updates
+   Without it, no update can be signed: `Shoe.app` only installs updates
    signed with the key it was released with.
 
 ## Every release
@@ -58,22 +58,24 @@ It asks for everything, and publishes nothing before the last question.
    offers to push), CI passed on this commit (it offers to wait for
    it), the Developer ID certificate, the notarization profile (asked
    for the first time, then remembered in the clone's git config,
-   `foot.notaryprofile`) and Sparkle's key,
-2. suggests the version: the next `-macos.<n>` of the upstream version
-   in `meson.build`,
+   `foot.notaryprofile`) and
+   Sparkle's key,
+2. suggests the version from `shoe_version` in `macos/meson.build`
+   (bump `shoe_version` there before releasing),
 3. shows the release notes, the subjects of the commits since the
-   previous release, and offers to edit them (`$VISUAL`, `$EDITOR`); write them
-   for the users, Sparkle's update window shows them (see below),
+   previous release, and offers to edit them (`$VISUAL`, `$EDITOR`);
+   write them for the users, Sparkle's update window shows them (see
+   below),
 4. asks whether to publish, then tags `HEAD`,
-5. builds the universal `foot.app` with Sparkle, signs it with the
+5. builds the universal `Shoe.app` with Sparkle, signs it with the
    hardened runtime, notarizes and staples it, and zips it
    (`macos/dist.sh`, also `make dist` for a build without releasing);
    it's optimized with a profile (`macos/pgo.sh`): windows open for a
    few seconds, and the Intel build needs Rosetta,
 6. signs the zip for Sparkle, and writes the appcast,
 7. pushes the tag, and creates the GitHub release with both,
-8. updates the cask in gobijan/homebrew-tap (the first release creates
-   that repository).
+8. updates the `shoe` cask in gobijan/homebrew-tap (the first release
+   creates that repository).
 
 ### Release notes
 
@@ -91,10 +93,10 @@ People read them in the update window, in a few seconds. So:
   taken away.
 
 If it fails, fix the cause and run `make publish` again: the tag is
-only pushed once `foot.app` is built and notarized, and the edited
+only pushed once `Shoe.app` is built and notarized, and the edited
 release notes are kept (`build-release/release-notes-<version>.md`).
 
 Installed copies find the update through the appcast of the latest
 release
-(`https://github.com/gobijan/foot-macos/releases/latest/download/appcast.xml`);
+(`https://github.com/gobijan/shoe/releases/latest/download/appcast.xml`);
 Homebrew users get it with `brew upgrade` too.

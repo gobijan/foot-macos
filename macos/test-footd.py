@@ -459,7 +459,7 @@ def test_shell_integration(footd, tmp):
 
         zsh = shutil.which('zsh', path=search)
         if zsh is not None:
-            out = run(101, zsh, 'echo "<$STARTUP|$ZDOTDIR|${FOOT_ZSH_ZDOTDIR-none}>"',
+            out = run(101, zsh, 'echo "<$STARTUP|$ZDOTDIR|${SHOE_ZSH_ZDOTDIR-none}>"',
                       f'<zshenv-zshrc|{home}|none>')
             if b'\x1b]7;file://' + socket.gethostname().encode() + tmp.encode() not in out:
                 raise Failure(f'zsh: not the working directory: {out[-500:]!r}')
@@ -469,7 +469,7 @@ def test_shell_integration(footd, tmp):
         bash = shutil.which('bash', path=search)
         if bash is not None and not (sys.platform == 'darwin' and os.path.realpath(bash) == '/bin/bash'):
             run(102, bash,
-                'echo "<$STARTUP|$ENV|${FOOT_BASH_ENV-none}${FOOT_BASH_INJECT-}|$(shopt -po posix)|'
+                'echo "<$STARTUP|$ENV|${SHOE_BASH_ENV-none}${SHOE_BASH_INJECT-}|$(shopt -po posix)|'
                 '$PROMPTED>"',
                 '<bashrc|/nonexistent/env|none|set +o posix|yes>',
                 # (Not KILL: Homebrew's bash 5.3 stays at its prompt after a SIGHUP)
@@ -479,10 +479,10 @@ def test_shell_integration(footd, tmp):
         fish = shutil.which('fish', path=search)
         if fish is not None:
             run(103, fish,
-                'echo "<"(set -q XDG_DATA_DIRS; echo $status)"|$FOOT_FISH_XDG_DATA_DIR$FOOT_FISH_XDG_UNSET>"',
+                'echo "<"(set -q XDG_DATA_DIRS; echo $status)"|$SHOE_FISH_XDG_DATA_DIR$SHOE_FISH_XDG_UNSET>"',
                 '<1|>')
             ENV['XDG_DATA_DIRS'] = '/nonexistent/share:/usr/share'
-            run(104, fish, 'echo "<$XDG_DATA_DIRS|$FOOT_FISH_XDG_DATA_DIR$FOOT_FISH_XDG_UNSET>"',
+            run(104, fish, 'echo "<$XDG_DATA_DIRS|$SHOE_FISH_XDG_DATA_DIR$SHOE_FISH_XDG_UNSET>"',
                 '</nonexistent/share:/usr/share|>')
             del ENV['XDG_DATA_DIRS']
             tested.append('fish')
@@ -554,13 +554,13 @@ def test_remote(footd, tmp):
                 '    d=$TEST_NEWHOST\n'
                 '    case $3 in\n'
                 # (The command itself, with that folder as the home directory)
-                '    *footd.new*) HOME="$d/home" eval "$3" &&\n'
-                '        cp -p "$d/home/.local/bin/footd" "$d/footd" && rm -f "$d/old" ;;\n'
-                '    *pkill*) rm "$d/footd" && pkill -f "$d/s.sock"; exit 0 ;;\n'
-                '    *)  m="footd-install: $(uname -s) $(uname -m)"\n'
-                '        [ -e "$d/old" ] && { echo "$m /old/footd" >&2; exit 3; }\n'
-                '        [ -x "$d/footd" ] || { echo "$m none" >&2; exit 3; }\n'
-                '        exec "$d/footd" --bridge --socket="$d/s.sock" --log-to-stderr ;;\n'
+                '    *shoed.new*) HOME="$d/home" eval "$3" &&\n'
+                '        cp -p "$d/home/.local/bin/shoed" "$d/shoed" && rm -f "$d/old" ;;\n'
+                '    *pkill*) rm "$d/shoed" && pkill -f "$d/s.sock"; exit 0 ;;\n'
+                '    *)  m="shoed-install: $(uname -s) $(uname -m)"\n'
+                '        [ -e "$d/old" ] && { echo "$m /old/shoed" >&2; exit 3; }\n'
+                '        [ -x "$d/shoed" ] || { echo "$m none" >&2; exit 3; }\n'
+                '        exec "$d/shoed" --bridge --socket="$d/s.sock" --log-to-stderr ;;\n'
                 '    esac ;;\n'
                 'floodhost) exec "$TEST_PYTHON" "$TEST_LOGIN/flood.py" ;;\n'
                 'liehost) exec "$TEST_PYTHON" "$TEST_LOGIN/lie.py" ;;\n'
@@ -568,14 +568,14 @@ def test_remote(footd, tmp):
                 # connection is lost before its end)
                 'shorthost)\n'
                 '    case $3 in\n'
-                '    *footd.new*) head -c $(($(wc -c <"$TEST_FOOTD") - 8)) |\n'
+                '    *shoed.new*) head -c $(($(wc -c <"$TEST_FOOTD") - 8)) |\n'
                 '        HOME="$TEST_NEWHOST/short" eval "$3" ;;\n'
-                '    *)  printf "footd-ins" >&2; sleep 0.3\n'
+                '    *)  printf "shoed-ins" >&2; sleep 0.3\n'
                 '        echo "tall: $(uname -s) $(uname -m) none" >&2; exit 3 ;;\n'
                 '    esac ;;\n'
                 'pwhost*)\n'
                 '    t=$TEST_LOGIN/$2.token\n'
-                '    echo "$FOOTD_ASKPASS_TOKEN" >"$t.new" && mv "$t.new" "$t"\n'
+                '    echo "$SHOED_ASKPASS_TOKEN" >"$t.new" && mv "$t.new" "$t"\n'
                 '    for i in 1 2 3; do\n'
                 '        [ -e "$TEST_LOGIN/$2.key" ] && pw=secret ||\n'
                 '            pw=$("$SSH_ASKPASS" "$2\'s password: ") || break\n'
@@ -668,9 +668,9 @@ while inp.read(65536):
     check_timeout = .3
 
     path = os.path.join(tmp, 'l.sock')
-    env = dict(os.environ, FOOTD_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
+    env = dict(os.environ, SHOED_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
                TEST_REMOTE=remote_path, TEST_PWREMOTE=pw_remote_path, TEST_NEWHOST=newhost, TEST_LOGIN=login, TEST_PYTHON=sys.executable, REMOTE_MARK='there', HOME=tmp,
-               FOOTD_CHECK_TIMEOUT=str(int(check_timeout * 1000)), FOOTD_LINGER='300', FOOTD_MIN_GAP='500')
+               SHOED_CHECK_TIMEOUT=str(int(check_timeout * 1000)), SHOED_LINGER='300', SHOED_MIN_GAP='500')
     proc = subprocess.Popen([footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'],
                             env=env)
     try:
@@ -745,23 +745,23 @@ while inp.read(65536):
         app.hello(CLIENT_COMMAND)
         there = os.path.join(tmp, 'there')
         os.mkdir(there)
-        script = (f'cd {there} && foot @ launch --type=split make test; echo "status $?"; '
+        script = (f'cd {there} && shoe @ launch --type=split make test; echo "status $?"; '
                   '"$BROWSER" http://example.com/a; echo "opened $?"; '
-                  'echo "browser=${BROWSER##*/} remote=$FOOT_REMOTE"; read x')
+                  'echo "browser=${BROWSER##*/} remote=$SHOE_REMOTE"; read x')
         win, _ = create(app, 140, 40, ['/bin/sh', '-c', script], host='testhost')
         request, argv, data = expect_command(app, 140)
         if argv != ['launch', f'--client-cwd={os.path.realpath(there)}', '--type=split',
                     'make', 'test'] or data != b'':
             raise Failure(f'remote: COMMAND: {argv}, {data!r}')
         commanded(app, request, 5, b'12\n')
-        # (Its browser is the one where the window is: foot @ open)
+        # (Its browser is the one where the window is: shoe @ open)
         request, argv, _ = expect_command(app, 140)
         if argv != ['open', 'http://example.com/a']:
             raise Failure(f'remote: $BROWSER: {argv}')
         commanded(app, request, 0)
         out = win.read_until(b'remote=1')
         if b'12' not in out or b'status 5' not in out or b'opened 0' not in out or \
-                b'browser=foot-open' not in out:
+                b'browser=shoe-open' not in out:
             raise Failure(f'remote: COMMANDED: {out!r}')
         payload = (u64(141) + u64(41) + size(80, 24) + string('/') + string(CONFIG) +
                    string('xterm-256color') + string('/bin/sh') + u8(0) + u32(1000) +
@@ -796,7 +796,7 @@ while inp.read(65536):
             time.sleep(.05)
         with open(lie) as f:
             answers = f.read()
-        if answers != "1 1 1 b'' not in a terminal of foot's\n2 1 0 b'theirs\\n' \n":
+        if answers != "1 1 1 b'' not in a terminal of Shoe's\n2 1 0 b'theirs\\n' \n":
             raise Failure(f'remote: a machine that lies: {answers!r}')
         lying.close()
         app.send(KILL, u64(151) + u64(51))
@@ -866,37 +866,37 @@ while inp.read(65536):
         win.close()
         c.send(KILL, u64(121) + u64(21))
 
-        # Only a part of footd arrives there (it may run, as on Linux): not installed
+        # Only a part of shoed arrives there (it may run, as on Linux): not installed
         win, _ = create(c, 120, 20, ['/bin/sh', '-c', 'echo up'], host='shorthost', started=False)
-        win.read_until(b"footd isn't on shorthost")
+        win.read_until(b"shoed isn't on shorthost")
         win.write(b'\r')
-        win.read_until(b'failed to install footd on shorthost: only a part of footd arrived')
+        win.read_until(b'failed to install shoed on shorthost: only a part of shoed arrived')
         if os.listdir(os.path.join(newhost, 'short', '.local', 'bin')):
-            raise Failure('remote: a part of footd was installed')
+            raise Failure('remote: a part of shoed was installed')
         win.close()
         c.send(KILL, u64(120) + u64(20))
 
-        # footd isn't there: the window asks, and Enter installs it (this one: a machine like this)
+        # shoed isn't there: the window asks, and Enter installs it (this one: a machine like this)
         win, _ = create(c, 104, 6, ['/bin/sh', '-c', 'echo up; read x'], host='newhost', started=False)
-        win.read_until(b"footd isn't on newhost")
+        win.read_until(b"shoed isn't on newhost")
         win.sent()
         detail = watch_until(watcher, 'newhost', ASKING, 1)[2]
         if detail != f'{os.uname().sysname} {os.uname().machine}':
             raise Failure(f'remote: newhost is {detail!r}')
         win.write(b'y')
         time.sleep(.3)
-        if os.path.exists(os.path.join(newhost, 'footd')):
+        if os.path.exists(os.path.join(newhost, 'shoed')):
             raise Failure('remote: installed without Enter')
         win.write(b'\r')
-        win.read_until(b'installing footd on newhost')
+        win.read_until(b'installing shoed on newhost')
         if c.expect(STARTED).u64() != 104:
             raise Failure('remote: STARTED for another session')
         watch_until(watcher, 'newhost', INSTALLING)
         watch_until(watcher, 'newhost', CONNECTED, 1)
         win.read_until(b'up')
-        with open(footd, 'rb') as a, open(os.path.join(newhost, 'footd'), 'rb') as b:
+        with open(footd, 'rb') as a, open(os.path.join(newhost, 'shoed'), 'rb') as b:
             if a.read() != b.read():
-                raise Failure('remote: what was installed is not footd')
+                raise Failure('remote: what was installed is not shoed')
 
         # Removed: its sessions end, their windows close, and the window that asked is told;
         # a port of it that's open here is closed
@@ -913,12 +913,12 @@ while inp.read(65536):
             if host != 'newhost' or error:
                 raise Failure(f'remote: UNINSTALLED {host!r} {error!r}')
             if not port_refuses(here):
-                raise Failure('remote: a port of the machine footd was removed from is open')
+                raise Failure('remote: a port of the machine shoed was removed from is open')
         finally:
             server.shutdown()
             server.server_close()
         win.read_eof()
-        if os.path.exists(os.path.join(newhost, 'footd')):
+        if os.path.exists(os.path.join(newhost, 'shoed')):
             raise Failure('remote: not removed')
         watch_until(watcher, 'newhost', REMOVING, 0)
         watch_until(watcher, 'newhost', IDLE, 0)
@@ -926,7 +926,7 @@ while inp.read(65536):
         # An old one there: replaced, without asking
         open(os.path.join(newhost, 'old'), 'w').close()
         win, _ = create(c, 105, 7, ['/bin/sh', '-c', 'echo up; read x'], host='newhost', started=False)
-        win.read_until(b'updating footd on newhost')
+        win.read_until(b'updating shoed on newhost')
         win.sent()
         if c.expect(STARTED).u64() != 105:
             raise Failure('remote: STARTED for another session')
@@ -1264,8 +1264,8 @@ def test_kept(footd, tmp):
                 'exec "$TEST_FOOTD" --bridge --socket="$TEST_REMOTE" --log-to-stderr\n')
     os.chmod(ssh, 0o755)
 
-    env = dict(os.environ, FOOTD_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
-               TEST_REMOTE=remote_path, HOME=tmp, FOOTD_LINGER='300', FOOTD_MIN_GAP='500')
+    env = dict(os.environ, SHOED_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
+               TEST_REMOTE=remote_path, HOME=tmp, SHOED_LINGER='300', SHOED_MIN_GAP='500')
 
     def start():
         """footd, and a client of it (the socket of one before may still be there)"""
@@ -1444,7 +1444,7 @@ def test_restart(footd, tmp):
         other.read_until(b'up')
         other.close()
         saved = ENV
-        ENV = dict(ENV, FOOT_REMOTE='1')
+        ENV = dict(ENV, SHOE_REMOTE='1')
         try:
             there, _ = create(c, 3, 31, ['/bin/sh', '-c', 'echo up; sleep 100'])
         finally:
@@ -1553,8 +1553,8 @@ def test_upload(footd, tmp):
                 'exec "$TEST_FOOTD" --bridge --socket="$TEST_REMOTE" --log-to-stderr\n')
     os.chmod(ssh, 0o755)
 
-    env = dict(os.environ, FOOTD_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
-               TEST_REMOTE=remote_path, HOME=tmp, FOOTD_LINGER='300', FOOTD_MIN_GAP='500')
+    env = dict(os.environ, SHOED_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
+               TEST_REMOTE=remote_path, HOME=tmp, SHOED_LINGER='300', SHOED_MIN_GAP='500')
     proc = subprocess.Popen(
         [footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'], env=env)
 
@@ -1675,9 +1675,9 @@ def test_ports(footd, tmp):
     os.chmod(ssh, 0o755)
 
     linger = .3
-    env = dict(os.environ, FOOTD_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
-               TEST_REMOTE=remote_path, HOME=tmp, FOOTD_LINGER=str(int(linger * 1000)),
-               FOOTD_MIN_GAP='500')
+    env = dict(os.environ, SHOED_SSH=ssh, TEST_FOOTD=os.path.abspath(footd),
+               TEST_REMOTE=remote_path, HOME=tmp, SHOED_LINGER=str(int(linger * 1000)),
+               SHOED_MIN_GAP='500')
     proc = subprocess.Popen([footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'],
                             env=env)
     server, port = port_server()
@@ -1889,7 +1889,7 @@ def main():
     os.chmod(notifier, 0o755)
 
     proc = subprocess.Popen([footd, f'--socket={path}', '--log-to-stderr', '--log-level=warning'],
-                            env=dict(os.environ, FOOTD_NOTIFY=notifier))
+                            env=dict(os.environ, SHOED_NOTIFY=notifier))
     try:
         deadline = time.time() + TIMEOUT
         while not os.path.exists(path):
@@ -2096,24 +2096,24 @@ def main():
         agents = os.path.join(tmp, 'agents')
         os.makedirs(os.path.join(agents, '.claude'))
         os.makedirs(os.path.join(agents, '.pi'))
-        script = ('foot @ send-text --id=7 "hello\\r"; echo "status $?"; '
-                  'foot @ events; echo "events $?"; '
-                  'OF_ITS=own foot @ launch --type=tab true; echo "launched $?"; '
-                  'foot @ wait --timeout=0.3; echo "waited $?"; '
-                  'FOOT_SESSION=00000000000000ff foot @ ls; echo "elsewhere $?"; '
-                  'FOOT_SESSION= foot @ ls; echo "nowhere $?"; '
-                  'foot @ skill | head -1; '
-                  f'FOOT_AGENTS_HOME={agents} foot @ skill --install; echo "skill $?"; '
-                  f'FOOT_AGENTS_HOME={tmp}/none foot @ skill --install; echo "none $?"; '
-                  'foot; echo "foot $?"; '
-                  'foot @ wait; echo "gone $?"')
+        script = ('shoe @ send-text --id=7 "hello\\r"; echo "status $?"; '
+                  'shoe @ events; echo "events $?"; '
+                  'OF_ITS=own shoe @ launch --type=tab true; echo "launched $?"; '
+                  'shoe @ wait --timeout=0.3; echo "waited $?"; '
+                  'SHOE_SESSION=00000000000000ff shoe @ ls; echo "elsewhere $?"; '
+                  'SHOE_SESSION= shoe @ ls; echo "nowhere $?"; '
+                  'shoe @ skill | head -1; '
+                  f'SHOE_AGENTS_HOME={agents} shoe @ skill --install; echo "skill $?"; '
+                  f'SHOE_AGENTS_HOME={tmp}/none shoe @ skill --install; echo "none $?"; '
+                  'shoe; echo "shoe $?"; '
+                  'shoe @ wait; echo "gone $?"')
         win, _ = create(app, 50, 501, ['/bin/sh', '-c', script])
         request, argv, data = expect_command(app, 50)
         if argv != ['send-text', '--id=7'] or data != b'hello\r':
             raise Failure(f'COMMAND: {argv}, {data!r}')
         commanded(app, request, 3, b'its output\n', 'an error')
         out = win.read_until(b'status 3')
-        if b'its output' not in out or b'foot @: an error' not in out:
+        if b'its output' not in out or b'shoe @: an error' not in out:
             raise Failure(f'COMMANDED: {out!r}')
         # (More than one answer: what's not the last is its output so far)
         request, argv, _ = expect_command(app, 50)
@@ -2127,7 +2127,7 @@ def main():
         if b'{"n":2}' not in win.output:
             raise Failure(f'COMMANDED, not the last: {win.output!r}')
         # (What's launched on this machine has the environment of who asked,
-        # as with foot itself: on another machine, that machine's sessions')
+        # as with shoe itself: on another machine, that machine's sessions')
         request, argv, data = expect_command(app, 50)
         if argv[:1] + argv[2:] != ['launch', '--type=tab', 'true'] or \
                 b'OF_ITS=own\0' not in data or not data.endswith(b'\0'):
@@ -2140,29 +2140,29 @@ def main():
         if argv != ['wait'] or r.u64() != request:
             raise Failure(f'CANCEL: not for {argv}')
         win.read_until(b'waited 124')
-        # (Not in a session; in none at all. And `foot` is for foot @ only)
-        out = win.read_until(b'foot 1')
+        # (Not in a session; in none at all. And `shoe` is for shoe @ only)
+        out = win.read_until(b'shoe 1')
         if b'elsewhere 1' not in out or b'nowhere 1' not in out or \
-                out.count(b"not in a terminal of foot's") != 2 or b'# foot, for agents' not in out:
-            raise Failure(f'foot @, elsewhere: {out!r}')
+                out.count(b"not in a terminal of Shoe's") != 2 or b'# Shoe, for agents' not in out:
+            raise Failure(f'shoe @, elsewhere: {out!r}')
         # (The skill, for the agents that are there: what the menu item writes on the Mac)
-        if b'Claude Code and Pi can use foot now' not in out or b'skill 0' not in out or \
+        if b'Claude Code and Pi can use Shoe now' not in out or b'skill 0' not in out or \
                 b'No agent found' not in out or b'none 1' not in out:
-            raise Failure(f'foot @ skill --install: {out!r}')
+            raise Failure(f'shoe @ skill --install: {out!r}')
         for skills in ('.claude/skills', '.agents/skills'):
-            with open(os.path.join(agents, skills, 'foot', 'SKILL.md')) as f:
+            with open(os.path.join(agents, skills, 'shoe', 'SKILL.md')) as f:
                 skill = f.read()
-            if not skill.startswith('---\nname: foot\n') or 'foot @ skill' not in skill:
-                raise Failure(f'foot @ skill --install: {skills}: {skill!r}')
+            if not skill.startswith('---\nname: shoe\n') or 'shoe @ skill' not in skill:
+                raise Failure(f'shoe @ skill --install: {skills}: {skill!r}')
         # (Who was asked is gone)
         request, argv, _ = expect_command(app, 50)
         app.close()
         win.read_until(b'gone 1')
-        if b'foot is gone' not in win.output:
-            raise Failure(f'foot @, without foot: {win.output!r}')
+        if b'Shoe is gone' not in win.output:
+            raise Failure(f'shoe @, without Shoe: {win.output!r}')
         win.read_eof()
-        # (A client that doesn't answer isn't asked: an older foot)
-        win, _ = create(c, 51, 511, ['/bin/sh', '-c', 'foot @ ls; echo "status $?"'])
+        # (A client that doesn't answer isn't asked: an older Shoe)
+        win, _ = create(c, 51, 511, ['/bin/sh', '-c', 'shoe @ ls; echo "status $?"'])
         out = win.read_until(b'status 1')
         if b'an older one' not in out:
             raise Failure(f'foot @, with an older foot: {out!r}')

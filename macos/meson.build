@@ -9,6 +9,7 @@
 
 is_macos = host_machine.system() == 'darwin'
 langs = is_macos ? ['c', 'objc'] : ['c']
+shoe_version = '0.1.0'
 
 if is_macos
   add_languages('objc', native: false)
@@ -55,6 +56,7 @@ add_project_arguments(
   ['-I' + compat_dir,
    '-I' + meson.current_source_dir(),
    '-I' + root,
+   '-DSHOE_VERSION="@0@"'.format(shoe_version),
    '-DFOOT_DEFAULT_TERM="@0@"'.format(get_option('default-terminfo'))] +
   (is_debug_build
     ? ['-D_DEBUG']
@@ -360,8 +362,8 @@ session_protocol = static_library(
   link_with: [common],
 )
 
-footd = executable(
-  'footd',
+shoed = executable(
+  'shoed',
   'footd.c',
   'footd-askpass.c',
   'agents-install.c', 'agents-install.h',
@@ -385,8 +387,8 @@ if get_option('tests')
 
   test('sessions', sessions_test)
 
-  # footd, driven as windows do it
-  test('footd', python, args: ['-I', files('test-footd.py'), footd], timeout: 120)
+  # shoed, driven as windows do it
+  test('shoed', python, args: ['-I', files('test-footd.py'), shoed], timeout: 120)
 endif
 
 # Elsewhere, that's all
@@ -395,8 +397,8 @@ if not is_macos
   subdir_done()
 endif
 
-foot = executable(
-  'foot',
+shoe = executable(
+  'shoe',
   'quiet-crash.c',  # The first one: see there
   '../async.c', '../async.h',
   '../box-drawing.c', '../box-drawing.h',
@@ -465,8 +467,8 @@ foot = executable(
   link_with: [pgolib, session_protocol],
   install: true)
 
-footclient = executable(
-  'footclient',
+shoeclient = executable(
+  'shoeclient',
   '../client.c', '../client-protocol.h',
   '../foot-features.c', '../foot-features.h',
   '../macros.h',
@@ -476,14 +478,15 @@ footclient = executable(
   link_with: [common, misc],
   install: true)
 
-install_data('../foot.ini', install_dir: join_paths(get_option('sysconfdir'), 'xdg', 'foot'))
+install_data('../foot.ini', rename: 'shoe.ini',
+             install_dir: join_paths(get_option('sysconfdir'), 'xdg', 'shoe'))
 install_data(
   '../LICENSE', '../README.md', '../CHANGELOG.md',
-  install_dir: join_paths(get_option('datadir'), 'doc', 'foot'))
+  install_dir: join_paths(get_option('datadir'), 'doc', 'shoe'))
 
 if get_option('themes')
-  install_subdir('../themes', install_dir: join_paths(get_option('datadir'), 'foot'))
-  install_subdir('themes', install_dir: join_paths(get_option('datadir'), 'foot'))
+  install_subdir('../themes', install_dir: join_paths(get_option('datadir'), 'shoe'))
+  install_subdir('themes', install_dir: join_paths(get_option('datadir'), 'shoe'))
 endif
 
 terminfo_base_name = get_option('terminfo-base-name')
@@ -523,16 +526,16 @@ info_plist = configure_file(
   input: 'Info.plist.in',
   output: 'Info.plist',
   configuration: {
-    'version': meson.project_version(),
-    'bundle_id': 'io.github.gobijan.foot',
+    'version': shoe_version,
+    'bundle_id': 'io.github.gobijan.shoe',
     'macos_min_version': macos_min_version,
   },
 )
 
 custom_target(
-  'foot.app',
-  output: 'foot.app',
-  input: [foot, footclient, footd, info_plist, files('icon/foot.icns'), terminfo],
+  'Shoe.app',
+  output: 'Shoe.app',
+  input: [shoe, shoeclient, shoed, info_plist, files('icon/shoe.icns'), terminfo],
   command: [files('make-bundle.sh'), '@OUTPUT@', '@INPUT@', root / 'themes',
             root / 'macos' / 'themes'],
   build_by_default: true,

@@ -57,16 +57,16 @@ scripts_dir(void)
 #if defined(__APPLE__)
     if (home == NULL || home[0] != '/')
         return NULL;
-    return xasprintf("%s/Library/Application Support/foot/shell-integration/%08x",
+    return xasprintf("%s/Library/Application Support/shoe/shell-integration/%08x",
                      home, scripts_hash());
 #else
-    /* Where footd's socket is (session_socket_path()) */
+    /* Where shoed's socket is (session_socket_path()) */
     const char *state = getenv("XDG_STATE_HOME");
     if (state != NULL && state[0] == '/')
-        return xasprintf("%s/foot/shell-integration/%08x", state, scripts_hash());
+        return xasprintf("%s/shoe/shell-integration/%08x", state, scripts_hash());
     if (home == NULL || home[0] != '/')
         return NULL;
-    return xasprintf("%s/.local/state/foot/shell-integration/%08x", home, scripts_hash());
+    return xasprintf("%s/.local/state/shoe/shell-integration/%08x", home, scripts_hash());
 #endif
 }
 
@@ -230,7 +230,7 @@ shell_integration_apply(
 
         const char *zdotdir = env_get(env, "ZDOTDIR");
         if (zdotdir != NULL)
-            vars[n++] = (struct shell_integration_var){"FOOT_ZSH_ZDOTDIR", xstrdup(zdotdir)};
+            vars[n++] = (struct shell_integration_var){"SHOE_ZSH_ZDOTDIR", xstrdup(zdotdir)};
         vars[n++] = (struct shell_integration_var){"ZDOTDIR", xasprintf("%s/zsh", dir)};
     }
 
@@ -256,9 +256,9 @@ shell_integration_apply(
 
         const char *bash_env = env_get(env, "ENV");
         if (bash_env != NULL)
-            vars[n++] = (struct shell_integration_var){"FOOT_BASH_ENV", xstrdup(bash_env)};
+            vars[n++] = (struct shell_integration_var){"SHOE_BASH_ENV", xstrdup(bash_env)};
         vars[n++] = (struct shell_integration_var){"ENV", xasprintf("%s/bash/foot.bash", dir)};
-        vars[n++] = (struct shell_integration_var){"FOOT_BASH_INJECT", xstrdup("1")};
+        vars[n++] = (struct shell_integration_var){"SHOE_BASH_INJECT", xstrdup("1")};
     }
 
     else if (streq(name, "fish")) {
@@ -268,9 +268,9 @@ shell_integration_apply(
                 "XDG_DATA_DIRS", xasprintf("%s:%s", dir, data_dirs)};
         } else {
             vars[n++] = (struct shell_integration_var){"XDG_DATA_DIRS", xstrdup(dir)};
-            vars[n++] = (struct shell_integration_var){"FOOT_FISH_XDG_UNSET", xstrdup("1")};
+            vars[n++] = (struct shell_integration_var){"SHOE_FISH_XDG_UNSET", xstrdup("1")};
         }
-        vars[n++] = (struct shell_integration_var){"FOOT_FISH_XDG_DATA_DIR", xstrdup(dir)};
+        vars[n++] = (struct shell_integration_var){"SHOE_FISH_XDG_DATA_DIR", xstrdup(dir)};
     }
 
     return n;

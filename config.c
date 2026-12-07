@@ -431,6 +431,31 @@ open_config(void)
     char *xdg_config_dirs_copy = NULL;
 
     /* First, check XDG_CONFIG_HOME (or .config, if unset) */
+#if defined(__APPLE__) || defined(FOOT_HEADLESS)
+    static const char *const suffixes[] = {"/shoe/shoe.ini", "/foot/foot.ini"};
+    for (size_t i = 0; i < ALEN(suffixes); i++) {
+        free(path);
+        path = NULL;
+        if (xdg_config_home != NULL && xdg_config_home[0] != '\0')
+            path = xstrjoin(xdg_config_home, suffixes[i]);
+        else if (home_dir != NULL) {
+            char *rel = xstrjoin("/.config", suffixes[i]);
+            path = xstrjoin(home_dir, rel);
+            free(rel);
+        }
+
+        if (path != NULL) {
+            LOG_DBG("checking for %s", path);
+            int fd = open(path, O_RDONLY | O_CLOEXEC);
+
+            if (fd >= 0) {
+                ret = (struct config_file) {.path = path, .fd = fd};
+                path = NULL;
+                goto done;
+            }
+        }
+    }
+#else
     if (xdg_config_home != NULL && xdg_config_home[0] != '\0')
         path = xstrjoin(xdg_config_home, "/foot/foot.ini");
     else if (home_dir != NULL)
@@ -446,6 +471,7 @@ open_config(void)
             goto done;
         }
     }
+#endif
 
     xdg_config_dirs_copy = xdg_config_dirs != NULL && xdg_config_dirs[0] != '\0'
         ? strdup(xdg_config_dirs)
@@ -458,6 +484,20 @@ open_config(void)
          conf_dir != NULL;
          conf_dir = strtok(NULL, ":"))
     {
+#if defined(__APPLE__) || defined(FOOT_HEADLESS)
+        for (size_t i = 0; i < ALEN(suffixes); i++) {
+            free(path);
+            path = xstrjoin(conf_dir, suffixes[i]);
+
+            LOG_DBG("checking for %s", path);
+            int fd = open(path, O_RDONLY | O_CLOEXEC);
+            if (fd >= 0) {
+                ret = (struct config_file){.path = path, .fd = fd};
+                path = NULL;
+                goto done;
+            }
+        }
+#else
         free(path);
         path = xstrjoin(conf_dir, "/foot/foot.ini");
 
@@ -468,6 +508,7 @@ open_config(void)
             path = NULL;
             goto done;
         }
+#endif
     }
 
 done:

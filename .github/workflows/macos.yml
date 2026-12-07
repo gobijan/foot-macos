@@ -28,12 +28,12 @@ jobs:
 
       # (As released: optimized. The sanitizers' job below runs them again)
       - name: Test
-        run: meson test -C build config sessions footd --print-errorlogs
+        run: meson test -C build config sessions shoed --print-errorlogs
 
       - name: Smoke test
         run: macos/smoke-test.py build/macos
 
-      # The Intel half of the universal foot.app (macos/dist.sh)
+      # The Intel half of the universal Shoe.app (macos/dist.sh)
       - name: Build for Intel
         run: |
           meson setup build-x86_64 --native-file macos/native.ini --cross-file macos/x86_64.ini --buildtype=release
@@ -58,9 +58,9 @@ jobs:
       - name: Build and test, with AddressSanitizer and UBSan
         run: make sanitize
 
-  # footd for the machines foot reaches over SSH: built and tested in a
+  # shoed for the machines Shoe reaches over SSH: built and tested in a
   # Debian container (macos/linux.sh), optimized and with sanitizers, on
-  # both of the architectures foot.app has it for
+  # both of the architectures Shoe.app has it for
   linux:
     strategy:
       fail-fast: false
@@ -70,5 +70,5 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Build and test footd
+      - name: Build and test shoed
         run: macos/linux.sh
