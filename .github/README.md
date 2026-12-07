@@ -1,65 +1,50 @@
 # Shoe
 
+**The persistent terminal emulator and multiplexer for macOS.**  
+Fast, native, and open source (MIT).
+
+[![Website](https://img.shields.io/badge/Website-screenisland.com%2Fshoe-0a0a0a)](https://screenisland.com/shoe/)
+[![Releases](https://img.shields.io/github/v/release/gobijan/shoe?label=Download&color=0a84ff)](https://github.com/gobijan/shoe/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-525252)](../LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-gobijan-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/gobijan)
 
-A native macOS persistent terminal emulator and multiplexer built on
-[foot](https://codeberg.org/dnkl/foot)'s fast, lightweight terminal
-core. Shoe adds persistent local and remote SSH sessions (`shoed`),
-automatic port forwarding, file drop over SSH, native tabs and splits,
-the program status protocol, scriptable remote control (`shoe @`), and a
-drop-down quake terminal — all open source (MIT).
+![Shoe on macOS with three native splits: Helix, GitUI, and the Shoe banner](splits.png)
 
-Shoe is developed and maintained by
-[Bijan Rahnema](https://github.com/gobijan); it is an independent
-project, not affiliated with upstream foot.
+## Why Shoe
 
-![Shoe on macOS, split in three: Helix, GitUI and eza](splits.png)
+Most Mac terminals either burn memory while idle or kill every running process the moment you quit or close your laptop. Reaching for `tmux` fixes persistence, but forces you to trade native scrolling, tabs, splits, and copy-paste for nested keychords.
 
-[![Play the film: Shoe in 40 seconds](film.webp)](https://screenisland.com/shoe/#film)
+**Shoe builds everything `tmux` does directly into a fast, native Mac app:**
 
-[The film](https://screenisland.com/shoe/#film), 40 seconds without
-sound: splits that glide into place, the command palette, and a
-server's ports on your Mac.
+- **Persistent local sessions (`shoed`)** — Quit Shoe (`⌘Q`), crash, or install an update: your windows, tabs, splits, scrollback, and running programs stay alive and reattach seamlessly. After a Mac restart, your layout and scrollback come back with fresh shells in each directory.
+- **Persistent SSH sessions** — Open windows, tabs, or splits on any Linux server or remote Mac (`⇧⌘K`). Sessions survive sleep, Wi-Fi switches, and Mac restarts. Shoe auto-installs a single static `shoed` binary into `~/.local/bin` (no sudo) and reconnects automatically.
+- **Zero-config port forwarding** — `⌘`-click any `localhost` URL on a remote server to open it in your Mac's browser, or pick any listening TCP port (databases, dev servers) via **Shell › Open Port of**. Traffic is paced so downloads never stall typing.
+- **Drag-and-drop file upload over SSH** — Drop a file or paste a screenshot into a remote window; Shoe uploads it to the server and pastes the remote path right into your shell or coding agent.
+- **Native macOS craft** — Built directly on AppKit, Core Animation (`IOSurface` zero-copy), CoreText, `kqueue`, and `CADisplayLink`. Titlebar tabs, animated splits, **Undo Close (`⌘Z`)**, system-wide drop-down **Quake terminal (`⌥\``)**, 80+ bundled themes, light/dark sync, VoiceOver, and Secure Keyboard Entry.
+- **Built for scripts & coding agents (`shoe @`)** — Control windows, splits, text, keys, and JSON event streams from any shell — locally and over SSH. Report progress and blocked states via **OSC 7501**, **OSC 9;4**, or `shoe @ status` with tab badges, Dock counts, `⇧⌘U` jump-to-waiting, and notifications even when Shoe is quit. One-click agent skill setup for **Claude Code, Codex, opencode, and Pi** (**Shoe › Set Up Shoe for Agents…**).
 
-**Status:** active development. Usable day to day, but expect rough edges.
+## Install
 
-foot's terminal core (VT parser, grid, sixel, search, URL mode etc) is
-kept intact for trivial upstream merges. The macOS platform layer and
-multiplexer are native — no Wayland compositor, no X11, no emulation:
+With [Homebrew](https://brew.sh) (installs `Shoe.app` plus `shoe` and `shoeclient` in `$PATH`):
 
-| | Upstream foot (Linux) | Shoe (macOS) |
-|---|---|---|
-| Windows, input | Wayland | AppKit |
-| Presentation | `wl_shm` buffers | IOSurfaces as `CALayer` contents (zero copy) |
-| Frame pacing | frame callbacks | `CADisplayLink` (paused when idle or hidden) |
-| Event loop | epoll | kqueue, integrated with the main run loop |
-| Fonts | fcft (fontconfig, FreeType, HarfBuzz) | fcft API implemented on CoreText |
-| Keyboard | xkbcommon keymap from the compositor | xkbcommon keymap generated from the macOS layout |
-| Input methods | text-input-v3 | `NSTextInputClient` (dead keys, IMEs) |
-| Clipboard | Wayland data devices | `NSPasteboard` |
+```sh
+brew install --cask gobijan/tap/shoe
+```
 
-Rendering is done on the CPU, with pixman, exactly like upstream foot;
-that is what keeps it lean (an idle window uses next to no CPU and
-~30MB of memory, and wakes up less than once a second; see
-[Performance](#performance)).
-
-The platform layer is written in Objective-C and C, not Swift.
-Objective-C is a superset of C: it includes foot's headers and works
-with the core's structs and macros directly, and implements the C
-functions the core calls next to the AppKit code. Swift would need
-bridging at every one of these places, a second compiler and its
-runtime; here, meson builds everything with one toolchain (PGO, the
-sanitizers and the universal binary included). The session daemon that
-also runs on Linux (`shoed`) is plain C.
+Or download `Shoe-<version>.zip` from the [latest release](https://github.com/gobijan/shoe/releases/latest) and drag `Shoe.app` to `/Applications`. Universal binary (Apple silicon & Intel), signed and notarized for macOS 14+, with built-in Sparkle auto-updates.
 
 ## Performance
 
-Shoe against kitty and Ghostty on the same Mac. Shoe starts the
-fastest, and is the leanest while idle. Ghostty processes output the
-fastest; Shoe is behind kitty with text, and well ahead of it when
-scrolling:
+Shoe renders on the CPU with pixman and hands frames directly to Core Animation via zero-copy `IOSurface`s. When nothing changes on screen, `CADisplayLink` pauses completely and nothing polls.
 
 <!-- bench: generated by macos/bench/bench.py --save -->
+| Lower is better | Shoe | kitty | Ghostty |
+| --- | --: | --: | --: |
+| Startup, until the command runs (ms) | **75** | 683 | 155 |
+| Memory, idle window 160x50 (MiB) | **31** | 86 | 62 |
+| CPU, idle window (%) | **0.04** | 0.29 | 0.65 |
+| Wakeups, idle window (per second) | **0.3** | 2.3 | 16.2 |
+
 | MiB/s, 160x50 (higher is better) | Shoe | kitty | Ghostty |
 | --- | --: | --: | --: |
 | ASCII text | 90 | 117 | **240** |
@@ -68,875 +53,71 @@ scrolling:
 | Scrolling | **48** | 9 | 46 |
 | Scrolling region | 50 | 24 | **66** |
 | Cursor motion | 92 | 105 | **202** |
-| Window (pixels) | 1280×850 | 1440×800 | 1280×800 |
 
-| Lower is better | Shoe | kitty | Ghostty |
-| --- | --: | --: | --: |
-| Startup, until the command runs (ms) | **75** | 683 | 155 |
-| Memory, idle window 160x50 (MiB) | **31** | 86 | 62 |
-| CPU, idle window (%) | **0.04** | 0.29 | 0.65 |
-| Wakeups, idle window (per second) | **0.3** | 2.3 | 16.2 |
-
-Mac Studio (Apple M1 Max, 32 GB), macOS 27.0.1, a 3840×1600 display at 144 Hz; measured on foot 1.28.0-macos.2-2-g61bb508f (Shoe's baseline), kitty 0.49.2, Ghostty 1.3.2-main+f54340ad7; each with its default configuration and Menlo 14, on 2026-10-25. [All results (and a 400x88 window)](../macos/bench/results.md), and [how they are measured](../macos/bench/README.md); `make bench` measures them on your Mac.
+Mac Studio (Apple M1 Max, 32 GB), macOS 27.0.1, 3840×1600 @ 144 Hz, Menlo 14, default configs (vs. kitty 0.49.2 and Ghostty 1.3.2). [Full results](../macos/bench/results.md) · [Methodology](../macos/bench/README.md) · run `make bench` on your own Mac.
 <!-- /bench -->
 
-## Supporting Shoe
+## Remote Control & Agents
 
-Shoe is a lot of ongoing work: the native platform layer, persistent
-local and remote sessions, signed and notarized releases, automatic
-updates, the Homebrew cask, and keeping up with upstream foot every
-week. If you use Shoe on your Mac, please consider
-[sponsoring its development](https://github.com/sponsors/gobijan).
-
-Sponsorships go to Shoe, not to upstream foot.
-
-## Installing
-
-With [Homebrew](https://brew.sh):
+Every menu command, setting, theme, and terminal action is scriptable with `shoe @` (works identically inside remote SSH windows, scoped to that server):
 
 ```sh
-brew install --cask gobijan/tap/shoe
+shoe @ ls                                        # list terminals as JSON
+shoe @ launch --wait --type=split make test      # run in a split and return its exit code
+shoe @ get-text --match=title:tests --command-output
+shoe @ send-text --id=3 --paste 'echo hello'
+shoe @ send-key --id=3 enter
+shoe @ status blocked --kind=question "Deploy?"  # OSC 7501 status badge + notification
+shoe @ events                                    # stream terminal events as JSON lines
+shoe @ run Settings: Cursor: Beam                # run any menu/palette action
 ```
 
-Or download `Shoe-<version>.zip` from the
-[latest release](https://github.com/gobijan/shoe/releases/latest),
-and move `Shoe.app` to Applications. It's a universal app (Apple
-silicon and Intel) for macOS 14 and later, signed and notarized.
+Run **Shoe › Set Up Shoe for Agents…** (or `shoe @ skill --install` on a server) to install the Shoe skill for Claude Code, Codex, opencode, and Pi.
 
-Shoe updates itself (Shoe > Check for Updates…, with
-[Sparkle](https://sparkle-project.org)); on the second launch, it asks
-whether to check automatically, once a day. Homebrew's cask also puts
-`shoe` and `shoeclient` in your `$PATH`; in Shoe's own terminals,
-`shoe` is found without it (its folder is the last one of their
-`$PATH`). If `brew upgrade` replaced `Shoe.app` while Shoe was running,
-Check for Updates… offers to restart Shoe instead.
+## Essential Shortcuts
 
-## Building
+| Shortcut | Action |
+|---|---|
+| `⌘T` | New tab in current directory |
+| `⌘D` / `⇧⌘D` | Split right / split down |
+| `⌥⌘` + Arrow | Focus split in direction |
+| `⇧⌘↩` | Zoom focused split and back |
+| `⌘Z` | Undo Close (reopen closed pane still running) |
+| `⇧⌘P` | Command Palette (commands, themes, settings, servers) |
+| `⇧⌘K` | SSH Connections & forwarded ports |
+| `⇧⌘U` | Jump to next waiting or finished terminal |
+| `⌘,` / `⇧⌘,` | Open / live-reload `shoe.ini` |
+| `⌘` + Click | Open URL, file at line in editor, or forward remote `localhost` port |
+| `⌥\`` | Toggle global Quake terminal from any app |
 
-Requirements: Xcode (or the command line tools), and
-`brew install meson ninja bison` (or `make deps`).
+Customize any shortcut in **Shoe › Change a Shortcut…** (`[macos-shortcuts]` in `shoe.ini`).
+
+## Configuration
+
+Shoe reads `~/.config/shoe/shoe.ini` (and automatically falls back to `~/.config/foot/foot.ini` if `shoe.ini` doesn't exist yet). Common options — font, size, opacity, blur, cursor, bell, scrollback, sessions, quake position — can also be changed directly in **Shoe › Settings** or the Command Palette (`⇧⌘P`), which edits `shoe.ini` cleanly and reloads open windows live.
+
+Shell integration for **zsh, bash, and fish** works out of the box with zero edits to your rc files (`⌘↑` / `⌘↓` prompt jumping, command output copy/pager, long-command notifications, and working-directory tracking).
+
+## Building from Source
+
+Requires Xcode Command Line Tools and `meson`, `ninja`, `bison`:
 
 ```sh
-make install    # builds Shoe.app, and installs it to /Applications
+make deps       # brew install meson ninja bison
+make install    # builds Shoe.app and installs it to /Applications
+make test       # runs unit, session, and shoed tests
 ```
 
-Releases are built with profile guided optimization, and are faster
-than that: `make pgo` before `make install` does the same (a window
-opens for a few seconds, processing the benchmark's workloads).
+Run `make` to see all targets (`build`, `release`, `pgo`, `smoke`, `sanitize`, `linux`, `bench`, `site`, `publish`). All C dependencies (`pixman`, `utf8proc`, `libxkbcommon`) are built from source and linked statically.
 
-`make` lists all commands: building and running the debug and release
-builds, tests, benchmarks, upstream syncs, releases. The Makefile is only a frontend for
-meson; without it:
+## Contributing & Bugs
 
-```sh
-meson setup build --native-file macos/native.ini --buildtype=release
-ninja -C build
-cp -R build/macos/Shoe.app /Applications/
-```
+Bug reports, PRs, and AI-assisted contributions are all welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and open issues at [github.com/gobijan/shoe/issues](https://github.com/gobijan/shoe/issues).
 
-This builds `Shoe.app` (with `shoe`, `shoeclient` and `shoed` inside
-`Shoe.app/Contents/MacOS/`). Without installing it, run
-`./build/macos/shoe` directly.
+If you use Shoe every day, consider [sponsoring its development](https://github.com/sponsors/gobijan).
 
-All dependencies (pixman, utf8proc, xkbcommon) are built from source,
-and linked statically; the resulting binary only depends on system
-frameworks.
+## Credits & License
 
-## macOS specifics
+Shoe is created and maintained by [Bijan Rahnema](https://github.com/gobijan). Its terminal core is built on upstream [foot](https://codeberg.org/dnkl/foot) by [Daniel Eklöf](https://codeberg.org/dnkl) and contributors (kept in sync via weekly merges — see [macos/UPSTREAM.md](../macos/UPSTREAM.md)).
 
-* `Cmd+C` / `Cmd+V` copy and paste, `Cmd+N` opens a new window (in the
-  same process, and in the current window's working directory), `Cmd+,`
-  opens the configuration in your editor, `Cmd+Shift+,` reloads it,
-  `Cmd+=` / `Cmd+-` / `Cmd+0` change the font size, `Cmd+Shift+O` shows
-  URLs and files' paths to open (like foot's `Ctrl+Shift+O`), `Ctrl+Cmd+F` toggles fullscreen.
-  foot's own key bindings (e.g. `Ctrl+Shift+C`) still work.
-* `Shift` and a click extend the selection to there, and dragging on
-  from there too (also while a program has the mouse, as `Shift` selects
-  then).
-* `Cmd+Shift+P` opens the command palette (View > Command Palette, as
-  Ghostty's): type a few letters of a command, a machine (for a window
-  or a tab there, see [Sessions on other machines](#sessions-on-other-machines)),
-  a color theme or a window's title, and press Return. It has what the
-  menus have, with their shortcuts; the arrow keys select, Escape closes
-  it.
-* Shoe > Change a Shortcut… gives a command another key: choose the
-  command in the palette, then press the new keys (with `Cmd`).
-  Backspace leaves it without a key, Escape leaves it as it is. Keys
-  that are another command's are taken once they're pressed again; that
-  one is without a key then. It's for everything the palette has, so
-  also for a color theme, a setting, or a window on another machine.
-  The keys are written to `shoe.ini`, by the commands' names as the
-  palette (and `shoe @ commands`) has them:
-
-  ```ini
-  [macos-shortcuts]
-  New Tab=Cmd+Shift+t
-  Split Right=none
-  Theme: Dark: nord=Cmd+Shift+1
-  ```
-
-  The modifiers are `Cmd`, `Control`, `Option` and `Shift`, the key is
-  an XKB key name (as for `macos-quake-hotkey`, see
-  [Quake terminal](#quake-terminal)), and `Cmd` is always one of them;
-  `none` is for no key. A command without a line has Shoe's own key.
-  The quake terminal's key is its hotkey: Change a Shortcut… sets
-  `macos-quake-hotkey`.
-* `Cmd+K` clears the scrollback and everything above the prompt, which
-  moves to the top, also while a command is running. What's been typed
-  stays. With shell integration (OSC 133), a prompt of several rows
-  stays whole. `Cmd+Option+K` clears only the scrollback.
-* `Cmd+T` opens a tab, in the current window's working directory:
-  native tabs, so the tab bar, dragging tabs between windows and View >
-  Show All Tabs work as in other Mac apps. `Cmd+1` to `Cmd+8` select a
-  tab, `Cmd+9` the last one, `Cmd+Shift+[` and `Cmd+Shift+]` the
-  previous and the next one, as do `Ctrl+Shift+Tab` and `Ctrl+Tab` (in
-  a window without tabs, programs get these keys); each tab shows its
-  shortcut. With Option too, `Cmd+Option+Shift+[` and
-  `Cmd+Option+Shift+]` (Window > Move Tab Left and Move Tab Right) move
-  the tab one place to the left or the right.
-  The tab bar is in the titlebar, next to the window's buttons, as
-  Ghostty's titlebar tabs, and the titlebar has the terminal's
-  background color (macOS 26 and later). There's no API for that: like
-  Ghostty, Shoe moves AppKit's own views there, so a macOS update could
-  move them back. `macos-titlebar-style=native` in `[main]`, or Shoe >
-  Settings > Tabs in the Titlebar, brings back macOS' own tab bar, below
-  the titlebar (new windows).
-* Splits, like Ghostty's: `Cmd+D` splits the focused terminal into two,
-  side by side, `Cmd+Shift+D` stacked (Shell > Split Left and Split Up
-  too), with the new one in the same working directory. A click, or
-  `Cmd+Option+arrow`, focuses another one; `Cmd+[` and `Cmd+]` the
-  previous and the next one. The others are dimmed. With
-  `macos-focus-follows-mouse=yes` in `[main]`, moving the mouse to one
-  focuses it too (in the window that has the focus, as Ghostty's
-  `focus-follows-mouse`). The dividers can be
-  dragged, or moved with `Cmd+Ctrl+arrow`; `Cmd+Ctrl+=` makes all the
-  same size. `Cmd+Shift+Return` zooms the focused one to the whole
-  window, and back. `Cmd+W` closes it, `Cmd+Shift+W` the whole window,
-  with all tabs and splits (`Cmd+Z` opens it again, see
-  [Sessions](#sessions)). Each split is a terminal of its own (e.g.
-  its font size). To move one, drag it by the dots at its top (they
-  show when the mouse is near them) onto another one: it goes to the
-  side of that one that's highlighted. Or with the keyboard:
-  `Cmd+Option+Shift+arrow` (Window > Move Split) has it change places
-  with its neighbor in that direction, as Hyprland's `swapwindow`. With
-  no neighbor there, it goes to that side of the window, along all of
-  it: of two stacked ones, the one moved right is next to the other.
-  `Cmd+Ctrl+J` (Toggle Split Direction, Hyprland's `togglesplit`) has
-  the focused one and what it shares a split with stacked instead of
-  side by side, or the other way round, in their order.
-  The panes move to where they go, as the tiles of a tiling window
-  manager (Hyprland's, with Omarchy's timing): a new one pops in, and
-  one that's closed gets smaller and fades out, while the others make
-  room, or take its place (not with Reduce Motion;
-  `macos-split-animations=no` in `[main]` turns that off).
-* Window > Send Input to All Splits: what's typed, or pasted, in one
-  split goes to the window's (or tab's) others too, e.g. the same
-  command on several machines, until it's switched off again. None is
-  dimmed meanwhile. They get the same bytes, so they should be in the
-  same state (e.g. all at a shell's prompt).
-* View > Hints, as kitty's: what's on the screen and looks like a
-  path, a git hash, an IP address, or each line or word, gets a label,
-  as URLs do with `Cmd+Shift+O`. Typing a label copies its text; typed
-  in upper case, it's typed into the terminal too (foot's
-  `uppercase-regex-insert`); `Esc` leaves. Patterns of your own are
-  foot's `[regex:name]` sections, with key bindings.
-* View > Open URL or Path (`Cmd+Shift+O`) is foot's URL mode, with the
-  paths of the files and folders there are as well: typing a label
-  opens it, a file as Finder would (`launch` in `[url]`, which gets a
-  file's path). Relative paths are the shell's directory's, which the
-  shell integration reports. A name alone is one too (`Makefile`, a
-  folder as `ls` lists it), as is a path in git's diffs
-  (`a/macos/view.m`). A name may have spaces: in quotes, after `\`
-  (`My\ File.txt`), or as `ls` lists it (up to four words with a space
-  between them are looked for as one name; the longest there is a file
-  of is it). A path with a line number (`macos/view.m:12:5`, or
-  Python's `"a.py", line 12`) is opened in your editor (`$VISUAL`, or
-  else `$EDITOR`, as your login shell has them; else `vi`) at that line
-  and column, in a new window, as `shoe.ini` is. The editor is told as it
-  takes it: Helix, Sublime Text and Zed `a.c:12:5`, VS Code and its
-  kin `-g a.c:12:5`, Emacs, Kakoune and micro `+12:5`, nano `+12,5`,
-  TextMate and Xcode's `xed` `-l 12`, and all others vi's `+12`. So is
-  a hyperlink to a file with the line for its fragment
-  (`file:///a.c#12`, as kitty's). A server's address, as servers print
-  where they listen (`localhost:3000`, `0.0.0.0:3000`), is its URL
-  (`http://localhost:3000`). `Cmd`+click opens the same.
-* `Option` and a click at the shell's prompt moves the cursor there, as
-  in Terminal.app and Ghostty: the shell gets the arrow keys it takes
-  (with the shell integration; not while a command runs, nor in
-  programs with the alternate screen or the mouse).
-* View > Show Scrollback in Pager (`Ctrl+Shift+H`, as kitty's) shows
-  the terminal's text, with the scrollback, in `less`, in a window of
-  its own: to search, or to read on while the terminal goes on. Show
-  Command Output in Pager (`Ctrl+Shift+G`) does that with what the
-  last command printed (with shell integration). Programs with the
-  alternate screen (e.g. an editor) get these keys themselves. `macos-pager=nvim` in `[main]` is another command for
-  it; the text is a file, its last argument.
-* View > Change Title… gives a terminal a title of its own, whatever
-  the programs in it set (as Ghostty's; empty: theirs again). It's the
-  tab's, and the window's, while that terminal has the focus, and it's
-  kept with persistent sessions. From a script: `shoe @ set-title`.
-* `blur=yes` in `[colors-dark]` and `[colors-light]` blurs what's
-  behind a transparent window (`alpha` below 1), as foot's own option
-  does on Wayland. macOS has no public API for that: like kitty,
-  Ghostty and iTerm2, Shoe asks the window server directly, so a macOS
-  update could end it (the window is transparent without blur then).
-* `Cmd`+click opens a URL, a hyperlink (OSC 8), or the path of a file
-  or folder there is, with `[url]`'s `launch` (a path with a line
-  number: in your editor, at that line); the mouse pointer shows which
-  text is one while `Cmd` is down.
-* Like other Mac apps, Shoe keeps running when its last window is
-  closed, until `Cmd+Q`; the Dock icon opens a new window. Started from
-  a shell, `shoe` exits with its last window, as on Linux.
-* On U.S., U.S. International and ABC layouts, the left Option key is
-  Alt/Meta, and the right one produces characters. Other layouts need
-  Option for characters like `@` or `[`, so both keys produce characters
-  there (like on any Mac). `macos-option-as-alt=none|left|right|both` in
-  `[main]` changes that. On keys without text (arrows, Return, Backspace
-  etc), Option always is Alt.
-* The configuration is read from `~/.config/shoe/shoe.ini` (and falls
-  back to `~/.config/foot/foot.ini` if `shoe.ini` doesn't exist yet).
-  New windows re-read it, so changes apply without restarting Shoe.
-  `Cmd+Shift+,` (Shoe > Reload Configuration, as in Ghostty) applies it
-  to the windows that are open too: colors, fonts, key bindings, padding,
-  the cursor, and the other options a running terminal uses. Errors in
-  the file are shown; the rest of it is applied. What a terminal starts
-  with (the shell, the environment, the initial size, `[scrollback]`'s
-  `lines`, `macos-titlebar-style`) is for new windows. Options from the
-  command line (`-o`) stay.
-* Shoe > Settings has the options one changes now and then, to choose
-  from, without editing the file: the font (the installed ones with
-  characters of one width) and its size (This Window's: the size
-  `Cmd+=` and `Cmd+-` made it), font smoothing, opacity and blur, the
-  padding, the cursor, the scrollback, the bell, the notification for
-  long commands, Option as Alt, the mouse pointer while typing, asking
-  before closing, tabs in the titlebar, shell integration, sessions,
-  remote control and the quake terminal's position. `shoe.ini` stays
-  what's true: the menu shows what the file says, and an item writes its
-  option there (where it's set, or else below its commented default, as
-  in the file Shoe creates, or at the end of its section) and leaves the
-  rest of the file as it is. Then the configuration is reloaded, so the
-  open windows take it too. As the menus' other items, they are in the
-  command palette, below the commands, with a check mark for what's on
-  (`Settings: Cursor: Beam`, or just `beam`), and scripts have them
-  (`shoe @ run`). Shoe > Edit shoe.ini… (`Cmd+,`) opens the file, for
-  everything else.
-* Font sizes are in points, like in other macOS applications. The
-  default font is SF Mono (`monospace`), 13pt. Icons from installed Nerd
-  Fonts are used automatically.
-* There's some room around the text: 8pt (`pad=8x8` in `[main]`;
-  upstream's default is none).
-* Glyphs are thickened (font smoothing) like macOS' own text rendering,
-  which matters most on non-Retina displays. Tune it with
-  `macos-font-smoothing-strength=0.0-1.0`, or turn it off with
-  `macos-font-smoothing=no`, in `[main]`.
-* The default colors are Grok Night (dark) and Grok Day (light), the
-  palette of xAI's Grok
-  ([grok-build](https://github.com/xai-org/grok-build), Apache-2.0).
-* Color themes: pick one in View > Theme. Shoe's themes (Catppuccin,
-  Dracula, Gruvbox, Nord, Solarized, Tokyo Night and 80 more, and Grok)
-  are bundled in `Shoe.app/Contents/Resources/themes/`; the menu writes
-  the `include=` line to `shoe.ini` (and leaves the rest of the file as
-  it is), and all windows switch right away. Default Colors removes it
-  again. Colors set in `shoe.ini` itself take precedence. Hundreds more
-  themes, in foot's format, are in the `foot/` directory of
-  [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes).
-* Shoe follows the system's light/dark mode, with a dark and a light
-  theme (View > Theme > Follow System Appearance,
-  `macos-follow-appearance=yes` in `[main]`, on by default): a theme
-  with dark colors only replaces Grok Night, one with light colors only
-  Grok Day. For one theme in both modes, turn it off; choosing a dark
-  theme while the system is light (or a light one while it's dark) does
-  that too, so what's chosen is what's seen. Programs that ask
-  for theme changes (mode 2031, e.g. Neovim) are notified.
-* Closing a window asks first when something other than the shell is
-  running in it (tmux, screen and zellij don't count: they keep
-  running). So does quitting, without [sessions](#sessions).
-  `macos-confirm-close=no` in `[main]` turns that off.
-* Desktop notifications (OSC 9, 99 and 777, `bell=notify`) are Shoe's
-  own in Notification Center: macOS asks for the permission once, and
-  clicking one leads back to its terminal. A
-  `command=` in `[desktop-notifications]` replaces that. None appear
-  while Shoe's window has the focus (`inhibit-when-focused`). If there
-  are none otherwise, turn them on in System Settings > Notifications >
-  Shoe: macOS doesn't ask again after a no, or when Shoe exited while
-  it was asking.
-* `macos-notify-on-command-finish=10` in `[main]`: a notification when
-  a command that took 10 seconds or longer ends, with its exit status
-  if it failed, and how long it took (as kitty's and Ghostty's; like
-  theirs, off by default: `never`). Like other notifications, not for
-  the terminal with the keyboard focus (`inhibit-when-focused`), and
-  clicking it leads back to its terminal. It needs the shell's
-  integration, see below.
-* Drop a folder on the Dock icon, or use Open With in the Finder, to
-  open a window in it; a script opened that way runs in a window that
-  stays until it's closed. The Finder's context menu has New Shoe Window
-  Here and New Shoe Tab Here (Services, or Quick Actions, once enabled
-  in System Settings > Keyboard > Keyboard Shortcuts > Services).
-* Shoe > Secure Keyboard Entry keeps other processes from seeing what's
-  typed in Shoe, e.g. passwords. Like in Terminal.app, it's off by
-  default, and stays on until it's turned off; meanwhile, tools that
-  watch the keyboard don't work while Shoe is active.
-* VoiceOver and other assistive technologies see the visible part of
-  the terminal as a text area, line by line, with the cursor as its
-  insertion point.
-* The shell is started as a login shell, so that it sets up `$PATH`.
-* Shell integration needs no setup: zsh, bash and fish mark their
-  prompts and their commands' output (OSC 133), and report the working
-  directory (OSC 7), as kitty's and Ghostty's shells do. So `Cmd+Up` and
-  `Cmd+Down` jump to the previous and the next prompt (View), Edit >
-  Copy Command Output copies what the last command printed, `Cmd+K`
-  keeps a prompt of several rows whole, and new windows, tabs and splits
-  open in the shell's directory; foot's `prompt-prev`, `prompt-next` and
-  `pipe-command-output` key bindings work too. The shell is started so
-  that it reads Shoe's script before its own startup files, which are
-  read as always.
-  [Sessions on other machines](#sessions-on-other-machines) have it
-  too. Not macOS' own `/bin/bash` (3.2; Homebrew's has it), and not
-  shells started by something else (e.g. inside tmux). fish 4 does all
-  of this itself. `macos-shell-integration=no` in `[main]` turns it off.
-* `TERM=foot`; the terminfo entry is bundled, and found through
-  `$TERMINFO_DIRS` (kept as `foot` so SSH to remote servers works out of
-  the box).
-
-## Sessions
-
-What runs in Shoe keeps running when Shoe quits (`Cmd+Q`), crashes, or
-is updated. When Shoe starts again, its windows are back, with their
-tabs and splits, where they were, and with what's in them, scrollback
-included; the programs in them didn't notice. Closing a window (or a
-split) ends what runs in it, as before, a few seconds later: until
-then, `Cmd+Z` opens it again.
-
-A restart of the Mac ends the programs, but not what you had: the
-windows are back, with their tabs and splits, and each shows what it
-showed, scrollback included. Below it, a new shell, in the directory
-the old one was in.
-
-* The programs run in `shoed`, Shoe's session daemon (in `Shoe.app`,
-  next to `shoe`). Shoe starts it when it's needed, and it exits once
-  there are neither sessions nor Shoe windows left; it does nothing while
-  idle. Each window's terminal is attached to a session: what the
-  programs write comes from `shoed`, as it would from a PTY.
-* `shoed` keeps a session's state while no window is attached, and
-  answers the programs' queries (colors, size) meanwhile. A window that
-  attaches gets that state first: the screen (and the alternate one,
-  e.g. Vim's or htop's), the scrollback, wrapped lines, the cursor,
-  modes, colors, title and links. Not kept: sixel images, and the title
-  and color stacks.
-* The quake terminal is a session too: the next Shoe shows it as it
-  was.
-* When the Mac restarts (or you log out), `shoed` is told to quit, and
-  writes what each session shows to
-  `~/Library/Application Support/shoe/sessions-1.sock.state`, for you
-  only. The `shoed` that's started next offers them, and Shoe's windows
-  create each again: what it showed, a line `[Restored: what ran here
-  has ended]`, and a new shell. Modes, colors and the alternate screen
-  of the program that's gone aren't restored: the shell has a terminal
-  as new. A file is removed once its session is back (or ended, e.g.
-  with Quit and End Sessions), and after 30 days. Not kept: when `shoed`
-  ends without being told to (the power is gone, a crash).
-* You're told when nobody looks, too. With Shoe quit, a program that
-  starts to wait for you, is done or failed (see [Status](#status)),
-  or that sends a notification of its own, still gets one through:
-  Shoe's, in Notification Center. A click on it opens Shoe, at that
-  session's window. (`shoed` has `shoe` show it; if you haven't
-  allowed Shoe's notifications yet, there's none. Not more than one a
-  second for a session.)
-* Closed the wrong one? Edit > Undo Close (`Cmd+Z`, as Ghostty's)
-  opens what you closed last again, where it was: a split on its side
-  and as large as it was, a tab between its neighbors, a window with
-  all its tabs and splits; on another machine too. What ran in it still
-  does: its session ends 5 seconds after its window was closed, and
-  not when that's undone. `Cmd+Z` again opens what was closed before
-  that. Not undone: what a script closed (`shoe @ close`). Quitting
-  Shoe ends what was closed, at once.
-* `shoe` started from a shell (e.g. `shoe -e htop`) and `shoeclient`'s
-  terminals are as upstream's: they end with `shoe`.
-* Shoe > Quit and End Sessions (`Option+Cmd+Q`) quits as without
-  sessions: what runs in Shoe ends too, the shells included. It always
-  asks first (unless `macos-confirm-close=no`).
-  `macos-sessions=no` in `[main]` turns sessions off.
-* `shoed`'s socket is `~/Library/Application Support/shoe/sessions-1.sock`.
-  A Shoe with another session protocol (after an update that changes
-  it) gets a `shoed` of its own; the old one keeps its sessions until
-  they end.
-* Output passes through `shoed` as fast as directly when it's text, and
-  up to 30% slower with lots of control sequences (e.g. a full screen
-  redrawn hundreds of thousands of times a second, `make bench`'s
-  `cursor_motion`); typing is just as fast.
-
-### Sessions on other machines
-
-Shell > New Window on (or New Tab on) opens a window whose session runs
-on another machine, over SSH: e.g. a server, or another Mac. It keeps
-running there when the connection is lost (the Mac sleeps, the network
-changes) and when Shoe quits. After Shoe restarts, the window is back,
-as the others. After the Mac itself restarts, too: what ran on this Mac
-has ended then (its windows are back with what they showed, and new
-shells), but what runs on the other machine is found again, still
-running, and its windows are back where they were.
-
-When the connection is lost, the window says so, and Shoe connects
-again: after a second, then a few more times during two minutes; after
-that, when the network changes, or when you type. A connection that
-hangs (e.g. after sleep, or on another Wi-Fi) is noticed when the
-network changes, or when you type after a quiet while: it's checked,
-and if nothing answers within 5 seconds, it's connected anew. Nothing
-is sent while the windows are idle.
-
-* Shell > Connections (Shift+Cmd+K) lists the machines, and how
-  they're connected: connected (with how many sessions), connecting,
-  can't connect (and why), `shoed` being installed. There, + adds one
-  (an address as for ssh: `user@host`, or a host in `~/.ssh/config`;
-  a name and a color, if you like), − removes it from the list, and New Window
-  or New Tab (or a double-click) opens one there. Its menu: edit it,
-  remove `shoed` from it.
-* The machines offered: those in Connections (those Other… was used
-  for too), and those in `~/.ssh/config`. Other… asks for one
-  (`user@host`, as for ssh). This Mac: here.
-* New windows, tabs and splits open where the focused terminal runs.
-  The title (and so the tab) starts with the machine's badge: a dot in
-  its color, and its name, or else its host (e.g. `🔵 Playground — ~`).
-  The color is chosen in Connections, or else picked by the address
-  (never red: e.g. for production machines).
-* Shoe connects with your `ssh` (`ssh -T HOST`, which runs
-  `shoed --bridge` there): your SSH configuration and keys (the agent)
-  are used. One connection per machine, for all its windows; once
-  none is open there any more, it's closed (after half a minute: a
-  window opened meanwhile uses it).
-* When ssh asks (a password, a key's passphrase), a window there asks
-  you (a sheet), and Remember in Keychain keeps it: the next time, it's
-  the answer. `shoed` keeps it too, while it runs: connecting again
-  doesn't ask. A wrong one is asked for again; canceled, Shoe doesn't
-  try again until you type in the window. (ssh runs with
-  `SSH_ASKPASS`, `shoed` itself, which asks Shoe. `shoed` only answers
-  the ssh it has run: no other program is told a password.) A
-  machine's key is trusted the first time (added to
-  `~/.ssh/known_hosts`), not when it has changed.
-* Which sessions there are on other machines, and their windows'
-  layout, is in a file next to `shoed`'s socket
-  (`sessions-1.sock.kept`): the `shoed` that's started after a restart
-  lists them, and Shoe's windows attach to them. One that has ended
-  meanwhile (the other machine restarted too) has no window.
-* `shoed` must be there. If it isn't, the window offers to install it:
-  Enter copies it to `~/.local/bin/shoed` there (one file, no sudo).
-  `Shoe.app` has it for Linux (x86_64 and aarch64, linked statically: any
-  distribution) and macOS. An older one there is replaced without
-  asking. Also used: `Shoe.app` in `/Applications` (on a Mac), and `shoed`
-  in `$PATH`.
-* Files go along. Drop a file on a remote window, or paste one from
-  the Finder or a screenshot from the clipboard: Shoe copies it to that
-  machine and pastes its path there. Copies live in
-  `~/.local/state/shoe/dropped` (or `dropped` in Shoe's Application
-  Support folder on a Mac), readable only by you, keep their names
-  (duplicates get a number), and are cleaned up after 30 days. Files
-  only, not folders.
-* A machine's ports are this Mac's when you need them. `Cmd`+click on a
-  server's URL in a window there (`http://localhost:3000`, also
-  `127.0.0.1`, `[::1]` and `0.0.0.0:3000`; a database's too, e.g.
-  `postgres://localhost:5432/app`) opens it here: Shoe opens the port
-  on this Mac first, and passes its connections on to the one there,
-  through the SSH connection. If nothing listens there, a sheet says
-  so.
-* Shell > Open Port of (in a window on that machine) lists the ports
-  programs listen on there, yours first, with their names (`node —
-  3000`), and Other Port… takes any. The one chosen is open on this
-  Mac, for its programs (e.g. a database's client at
-  `localhost:5432`): Copy Address, or Open in Browser.
-* There's nothing to set up: the port here is the same if it's free
-  (else another one, which the URL opened has, and the sheet says); it
-  takes connections from this Mac only, not from the network; and it's
-  open as long as a window on that machine is, or a connection through
-  it. After the connection was lost, it's back by itself. Connections
-  shows the ports open (`ports 3000, 5432`), and its menu closes one.
-  Any TCP port works; a `shoed` from before isn't asked (it's replaced
-  when a window is opened there the next time).
-* A download through a port doesn't hold up what you type, though both
-  share the SSH connection: Shoe sends only as much of it ahead as
-  arrives without delay, which it measures. Measured with a server
-  behind a line limited to 10 Mbit/s (`tc netem`, 20 ms away): a key's
-  echo takes 65 ms during a download (25 ms without one), and 1.5 s
-  with `ssh -L` on the same connection. The download is as fast.
-* Shell > Remove shoed from (in a window on that machine) removes it
-  again; the sessions there end.
-* A session there gets that machine's environment (the SSH login's),
-  its user's shell, home and `shoe.ini` (or `foot.ini`). `TERM` is
-  `foot`, if there's terminfo for it there; else `xterm-256color`.
-* Not there yet: asking before closing a window when something runs in
-  it.
-
-## Status
-
-A program can say how it's doing: that it works (and how far it is),
-that it waits for you, that it's done, or that it failed. Shoe shows
-that where you look while you're elsewhere:
-
-* The terminal's **tab** has a sign before its shortcut: a circle that
-  fills while a program works (`○ ◔ ◑ ◕`; `◌` if it doesn't say how
-  far), an orange `●` when one waits for you, `✓` when one is done, `✕`
-  when one failed. With splits, it's the most urgent of them. What the
-  program says about it is the sign's tooltip.
-* The **Dock** counts the terminals that wait for you, are done or
-  failed: all but the one you type in.
-* A **notification** says when a program starts to wait, is done or
-  has failed (not for the terminal you type in, as the programs' own).
-* `Cmd+Shift+U` (Window > Show Next Waiting Terminal) takes you to
-  them, one by one: first where a program waits, then where one
-  failed, then where one is done.
-* `shoe @ ls` has it (`status`), `shoe @ events` tells when it changes,
-  and `--match=status:blocked` picks the terminals that wait (see
-  [remote control](#remote-control)).
-
-What's done or failed is shown until you've seen it: until its
-terminal has the keyboard. What works or waits ends with the program,
-and at the shell's next prompt (with its integration).
-
-Programs say it with control sequences. Shoe knows the [program
-status protocol](https://www.superlogical.com/rex/docs/build/program-status.md)
-(OSC 7501: `idle`, `working`, `done`, `blocked` and `error`, with a
-line of text, progress, and tasks of their own), and ConEmu's progress
-(OSC 9;4), which many tools send. A script, or an agent, says it with
-`shoe @ status`:
-
-```sh
-shoe @ status working --progress=40 Running the tests
-shoe @ status blocked --kind=question Which branch?   # or permission, auth
-shoe @ status done The tests pass
-shoe @ status error The build fails
-shoe @ status clear                   # nothing any more
-```
-
-It's for the terminal it's called in (or `--id`, `--match`), on other
-machines too. In a [session](#sessions), the status is kept with it:
-it's there again in the next window, also after Shoe was quit.
-
-Nothing in a tab moves: no animation runs while a program works, and
-Shoe stays idle.
-
-## Remote control
-
-`shoe @ COMMAND` controls the running Shoe from a script, as `kitty @`
-does kitty: it lists the terminals, types into them, reads what they
-show, starts programs in new ones, waits for them, and runs what the
-menus have. In a terminal, a command is for that terminal: a program (a
-script, an agent) works where it runs, whatever you look at meanwhile.
-
-```sh
-shoe @ ls                             # the terminals, as JSON
-shoe @ send-text 'make test\r'        # typed into this terminal (\r: Return)
-shoe @ send-text --id=3 --stdin < f   # into that one, from stdin, as it is
-shoe @ send-key --id=3 ctrl+c up enter    # keys, by their names
-shoe @ get-text --scrollback          # what it shows; all of it
-shoe @ get-text --command-output      # what the last command printed
-shoe @ focus --id=3                   # to the front
-shoe @ set-title --id=3 build         # its title, whatever runs in it
-shoe @ set-title --id=3               # the programs' title again
-shoe @ launch --type=split nvim       # a program, in a split of this one
-shoe @ launch --type=tab --cwd=/tmp   # the shell, in a tab
-shoe @ launch --wait --type=split make test   # and its exit status
-shoe @ wait --id=3                    # until what runs there has exited
-shoe @ events                         # what happens, as it does: JSON lines
-shoe @ status working Building        # how it's doing: see Status
-shoe @ open http://localhost:3000     # a web page, in the browser
-shoe @ send-text --match=program:^less$ q     # to all that run less
-shoe @ get-text --match=title:build   # of the one with such a title
-shoe @ close --match=title:^tests$    # closes it (--force: without asking)
-shoe @ commands                       # what the menus have, with shortcuts
-shoe @ run New Tab                    # one of them
-shoe @ run --id=3 Split Right
-shoe @ run Theme: Dark: nord
-shoe @ run Settings: Font Size: 14 pt # written to shoe.ini
-```
-
-A project's windows, as a script (what kitty's session files are for):
-
-```sh
-#!/bin/sh
-cd ~/Work/project
-editor=$(shoe @ launch --title=editor nvim)
-shoe @ launch --id=$editor --type=split --title=tests
-shoe @ launch --id=$editor --type=split --direction=down --title=server make serve
-shoe @ focus --id=$editor
-```
-
-* A terminal is a window, a tab or a split. `ls` has each one's `id`
-  (it keeps it while it's open), `window`, `title`, `cwd`, `columns`
-  and `rows`, whether it's the `focused` one, or the one `shoe @` was
-  called in (`self`), and its `session` (and `host`, on another
-  machine), and the `program` that runs in it (its foreground process;
-  on this machine).
-* Without `--id`, a command is for the terminal it's called in. Called
-  elsewhere (a script with a hot key of its own, or in tmux, which has
-  terminals of its own), it's for the focused terminal: the frontmost
-  window's. `--focused` is that one in a terminal too; `--self` is
-  never another one than the caller's (an error, elsewhere).
-* A program in a terminal that isn't the focused one doesn't take the
-  keyboard from you: a split it opens isn't focused, a tab not
-  selected, a window behind yours (so with `launch`, and what it `run`s
-  of the menus). `shoe @ focus` is how it gets to the front, e.g. when
-  it's done. `launch --keep-focus` leaves the focus where it is from
-  the focused terminal too, and from outside of Shoe's terminals (a
-  hotkey tool's script: what it opens is focused, as the menus' would
-  be).
-* `--match=FIELD:REGEX` is for the terminals whose `title`, `cwd`,
-  `program`, `host` or `status` (its state: `status:blocked`) has a
-  match of the regular expression (`^` and `$` for all of it), or
-  `id:ID`: all of them for `send-text`,
-  `send-key`, `set-title` and `close`, the first one (in `ls`' order, which they
-  were opened in) for the other commands. `ls --match` lists them.
-* `close` closes the terminals that are meant, as Close in the menus:
-  with `macos-confirm-close`, Shoe asks first if something runs there.
-  `--force` doesn't ask.
-* `launch [COMMAND…]` opens a terminal that runs the command (none: the
-  shell), and prints its `id`: in a window (`--type=window`, the
-  default), a tab (`tab`) or a split (`split`, with
-  `--direction=right`, `down`, `left` or `up`) of the terminal that's
-  meant. As with `shoeclient`, the command runs in the directory
-  `shoe @` was called in (or `--cwd=DIR`), with its environment.
-  `--title=TITLE` is its title, as `set-title`'s; with `--hold`, it
-  stays when the command exits. Next to a terminal on another machine,
-  a tab or a split runs there (in that machine's home directory).
-* `launch --wait` runs the command and exits when it has, with its
-  exit status (128 and the signal's number, if a signal ended it, as a
-  shell has it): `shoe @ launch --wait --type=split make test && …`.
-  It prints the `id` then. With `--hold` as well, the terminal is
-  still there, and `get-text` has all the command wrote. `wait` does
-  the same for a terminal that's open: until its program (the shell,
-  or `launch`'s command) has exited. `--timeout=SECONDS`: not for
-  longer; the exit status is 124 then, and the program runs on. A
-  terminal whose program has exited (`--hold`) is `exited` in `ls`,
-  with its `exit_status`. On other machines too. A terminal that's
-  closed while it's waited for: with what its program ends of (129, a
-  hangup); without [sessions](#sessions) that isn't known
-  (1, with a message).
-* `events` prints what happens in the terminals from then on, a line
-  of JSON for each event, until it's ended (Ctrl+C; or for
-  `--timeout=SECONDS`). Each has the terminal's `id` and the `event`:
-  `opened`, `title` (with the `title`), `cwd` (the shell's directory,
-  `cwd`), `command-started` and `command-finished` (a command of the
-  shell's, with its `exit_status`; these three need the shell's
-  integration), `status` (what a program says about itself, as in `ls`:
-  its `state`, and `message`, `progress`, `kind`, `app`, `task` and
-  `label` if it gave them; `none`: nothing any more; see
-  [status](#status)), `bell`, `notification` (a program's, with
-  `title` and `body`), `exited` (the terminal's program, with its `exit_status`)
-  and `closed`. With `--id`, or `--match`: in those terminals only.
-  `shoe @ events | while read -r event; do …; done` is a script that
-  reacts to them; one that isn't read for long is ended.
-* `commands` and `run` are the [command palette](#macos-specifics)'s:
-  the menus' items, by their titles (case doesn't matter), those of a
-  submenu with its title first. So what the menus get, scripts have
-  too: windows, tabs and splits, the other machines (`New Window on:
-  …`), the color themes, the settings (`Settings: Cursor: Beam`), the
-  font size, clearing, reloading the configuration. They are those that
-  can be chosen for that terminal now, with the titles they have then
-  (e.g. `Close Split`, with several). `commands` prints one in a line:
-  its title, then, after a tab each, its shortcut and a `✓` if it has a
-  check mark in the menus (a setting that's on, the theme in use).
-* `send-text` takes `\r` (Return), `\n`, `\t`, `\e` (Escape), `\\` and
-  `\xHH`; its arguments are joined with spaces. With `--paste`, the
-  text is pasted, as from the clipboard: a shell, an editor or an agent
-  gets it in one piece, with its lines (a Return isn't pressed for
-  each); `send-key enter` then sends it off.
-* `send-key` presses keys: modifiers (`ctrl`, `shift`, `alt`, `super`)
-  and a character (`ctrl+c`, `alt+x`), or `enter`, `tab`, `escape`,
-  `backspace`, `delete`, `insert`, `space`, `up`, `down`, `left`,
-  `right`, `home`, `end`, `page_up`, `page_down`, `f1` to `f24`. The
-  program gets what it would if the key was pressed there, in the
-  keyboard mode it has set (a full-screen program's arrow keys aren't a
-  shell's; the kitty keyboard protocol): that's what `send-text` can't
-  know. Shoe's own shortcuts aren't meant: those are `run`.
-* `open URL` opens a web page (`http`, `https`) in the browser, as a
-  click on it in the terminal does. That's for
-  [other machines](#on-other-machines): on your Mac, `open` does it.
-* `get-text --command-output` needs the shell's integration (see
-  [macOS specifics](#macos-specifics)).
-* It's Shoe as the application that listens (started from the Finder,
-  the Dock or at login, not from a shell), on a socket in
-  `~/Library/Application Support/shoe/`, for your own processes only.
-  `macos-remote-control=no` in `[main]` turns it off (Shoe has to be
-  started again).
-
-### On other machines
-
-In a window on [another machine](#sessions-on-other-machines), `shoe @`
-is there too: a program on the server asks the Shoe on your Mac.
-
-```sh
-shoe @ launch --wait --hold --type=split make test   # a split, on the server
-shoe @ get-text --id=7                               # what it shows
-shoe @ ls                                            # the server's terminals
-```
-
-Nothing is installed for it: `shoed`, which is on the server anyway, is
-`shoe` for what runs in Shoe's windows there, and passes the command on
-through the SSH connection that's open already.
-
-A program on the server that opens a web page (a login in the browser,
-a development server's page) opens it in your Mac's browser: `$BROWSER`
-is set for that (unless you've set it there), to `shoe @ open`. An
-address on the server itself, like `http://localhost:3000`, is reached
-through Shoe, just like clicking it (see
-[sessions on other machines](#sessions-on-other-machines)).
-
-What a server can ask for is its own: the terminals that run on it,
-and nothing else. What it launches runs on the server, in the
-directory it's asked in, a window too. The terminals on your Mac and on
-other machines aren't listed, read, typed into or closed for it, and
-the menus (`commands`, `run`) aren't its to use. So a server gets
-nothing of your Mac that it doesn't have already: what's in its own
-terminals, and web pages in your browser (nothing else is opened:
-no files, no other applications). `macos-remote-control=no` turns this
-off as well.
-
-### Agents
-
-A coding agent that runs in Shoe can use all of this: run the tests in
-a split and wait for them, start a server in a tab and read its log,
-give another agent a terminal of its own. Shoe > Set Up Shoe for
-Agents… tells the ones that are installed how: Claude Code, Codex,
-opencode and Pi get a skill, a short file in their skills folder
-(`~/.claude/skills/shoe`, `~/.agents/skills/shoe`) that points them to
-`shoe @ skill`, Shoe's guide for agents. The guide is the installed
-Shoe's own, so the file stays as it is when Shoe is updated. Nothing
-else of theirs is changed (no settings, no hooks); delete the folder
-to undo it. A skill named `shoe` that isn't this one is left alone.
-
-What an agent opens doesn't take the keyboard from you (see above),
-and it's told to close what it opened, and to leave your other
-terminals alone.
-
-An agent on a server (in a window of Shoe's there) has `shoe @` too.
-Its skill is a file of that machine's: `shoe @ skill --install`, in a
-window there, writes it for the agents on the server, as the menu item
-does on your Mac.
-
-## Quake terminal
-
-A drop-down terminal: it slides in from an edge of the screen, over
-other applications (full screen ones too), on every Space. By default,
-as Omarchy's quake console, it's half the screen high and twice as wide
-as high, centered at the top, and darkens the rest of the screen.
-Shell > Show Quake Terminal (also in the Dock icon's menu) shows it,
-starting its shell the first time, and hides it again. Toggled while
-it's shown, but not focused, it gets the focus. Its shell runs until it
-exits (or `Cmd+W`); the next time, a new one starts, in the home
-directory.
-
-Its global hotkey is Option+\` (`macos-quake-hotkey=Mod1+grave` in
-`[main]`): the key below Esc. It works while Shoe runs as an
-application (started from the Finder, the Dock or at login, not from a
-shell), and needs no permissions. To change it, give the modifiers
-(`Shift`, `Control`, `Mod1` or `Option`, `Mod4` or `Cmd` for Command)
-and an XKB key name (e.g. `grave`, `space`, `F12`: the key that types it
-without modifiers, in the current keyboard layout), or `none`; or
-choose it in Shoe > Change a Shortcut… and press the keys. If another
-application uses the same keys (e.g. OmniWM's own quake terminal), give
-one of them other keys.
-
-These options in `[main]` control it; they're read each time it's
-shown or hidden:
-
-| Option | Default | |
-|---|---|---|
-| `macos-quake-hotkey` | `Mod1+grave` | The global hotkey (Option+\`), or `none` |
-| `macos-quake-position` | `top` | `top`, `bottom`, `left` or `right` (slides in from that edge), or `center` (fades in) |
-| `macos-quake-size` | `50` | The height, or `WIDTHxHEIGHT`, in percent of the screen (without the menu bar and the Dock). Without a width, it's twice as wide as high (at most the screen's width); `100x50`: as wide as the screen |
-| `macos-quake-alpha` | the color theme's | Background opacity, `0.0`-`1.0` |
-| `macos-quake-dim` | `0.6` | How much the rest of the screen is darkened while it has the keyboard focus, `0.0`-`1.0`; `0`: not at all |
-| `macos-quake-auto-hide` | `yes` | Hides it when it loses the keyboard focus |
-| `macos-quake-animation-duration` | `0.3,0.2` | In seconds, showing and hiding (one value: both); `0`: no animation. With Reduce Motion, it fades |
-| `macos-quake-area` | `screen` | `X,Y,WIDTH,HEIGHT`: the area it's placed in instead, in points, in AppKit's screen coordinates (origin at the bottom left of the main display) |
-
-It's shown on the screen with the keyboard focus.
-
-### Window managers, hotkey tools: shoeclient
-
-Shoe's server has a quake terminal too, controlled by `shoeclient`;
-e.g. from a window manager, or another hotkey tool (skhd, Hammerspoon,
-Raycast, …):
-
-```sh
-shoe --server &
-shoeclient --quake          # toggles it
-shoeclient --quake=show     # or hide, or status
-```
-
-Each prints its state afterwards, `visible` or `hidden`. `hide` starts it
-hidden if it isn't running yet (so that it's there right away when
-shown); `status` changes nothing. A new quake terminal gets that
-`shoeclient`'s command, working directory, `-E` and `-o`. With
-`shoeclient --quake -o …`, the `macos-quake-*` options apply right away,
-for that call (options that aren't given are those the server started
-with); this is how a window manager can control it.
-
-While the server has no other windows, Shoe isn't in the Dock (or the
-application switcher). Window managers can tell the quake terminal by
-its Accessibility subrole, `AXFloatingWindow`, and identifier,
-`io.github.gobijan.shoe.quake`.
-
-## Everything else
-
-The terminal itself works as in upstream foot: key bindings, scrollback
-search, URL mode, server mode (`shoeclient`), shell integration,
-control sequences and all configuration options. See foot's
-[README](https://codeberg.org/dnkl/foot/src/branch/master/README.md),
-and its man pages: [foot(1)](../doc/foot.1.scd),
-[foot.ini(5)](../doc/foot.ini.5.scd),
-[footclient(1)](../doc/footclient.1.scd) and
-[foot-ctlseqs(7)](../doc/foot-ctlseqs.7.scd). Wayland specific parts
-(compositors, fractional scaling, touchscreens) don't apply on macOS.
-The man pages are upstream's, with upstream's defaults. Those that are
-others here: `login-shell=yes`, `pad=8x8`, a font size of 13, the
-colors (see above), `launch=open -- ${url}` in `[url]` (links open in
-the application that's the default for them), and notifications in
-Notification Center instead of with `notify-send`. The file that Shoe >
-Edit shoe.ini… creates has the defaults as they are here.
-
-## Contributing
-
-AI-assisted contributions are explicitly welcome, unlike upstream:
-patches, bug reports and comments alike. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Bugs
-
-Please report bugs to https://github.com/gobijan/shoe/issues, not
-upstream.
-
-Before you open a new issue, please search existing bug reports, both
-open **and** closed ones. Chances are someone else has already
-reported the same issue.
-
-The report should contain the following:
-
-- Shoe version (`shoe --version`).
-- Log output from Shoe (run `shoe -d info` from another terminal).
-- Which macOS version you are running (`sw_vers`).
-- If reporting a crash, please try to provide a `bt full` backtrace
-  with symbols.
-- Steps to reproduce. The more details the better.
-
-## Staying in sync with upstream
-
-Shoe is designed to make merging upstream foot routine: new code lives
-in `macos/`, and upstream files are touched as little as possible. A
-weekly GitHub workflow merges upstream, and opens a pull request when
-the result builds and passes the tests. See
-[macos/UPSTREAM.md](../macos/UPSTREAM.md).
-
-## Credits
-
-foot is written by [Daniel Eklöf](https://codeberg.org/dnkl) and
-contributors.
-
-Shoe is developed and maintained by
-[Bijan Rahnema](https://github.com/gobijan): the native macOS platform
-layer, persistent local and remote SSH sessions (`shoed`), automatic
-port forwarding, file drop, native tabs and splits, program status,
-remote control, the quake terminal, notifications, and signed releases
-with automatic updates.
-
-## License
-
-MIT, like upstream foot; see [LICENSE](../LICENSE).
+MIT licensed — see [LICENSE](../LICENSE).

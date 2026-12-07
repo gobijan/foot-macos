@@ -238,8 +238,8 @@ def main():
         f'<rect width="1200" height="630" fill="{color(0)}"/>'
         f'<g transform="translate({x:g} 96) scale({scale})" shape-rendering="crispEdges" fill="{color(1)}">{body}</g>'
         f'<text x="{x:g}" y="520" font-family="Menlo" font-size="34" fill="{color(1)}">'
-        "Persistent terminal &amp; multiplexer.</text>"
-        f'<text x="{x:g}" y="568" font-family="Menlo" font-size="34" fill="#949494">Native on macOS. Powered by foot.</text>'
+        "The persistent terminal for Mac.</text>"
+        f'<text x="{x:g}" y="568" font-family="Menlo" font-size="34" fill="#949494">Fast, native, and open source.</text>'
         "</svg>",
         1200,
     )

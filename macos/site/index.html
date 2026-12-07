@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shoe — The persistent terminal for Mac</title>
-<meta name="description" content="A fast, native macOS terminal emulator and multiplexer built on foot's core. Persistent local and SSH sessions, zero-config port forwarding, and 75 ms startup. Free and open source.">
+<meta name="description" content="Shoe is a fast, native macOS terminal emulator and multiplexer. Persistent local and SSH sessions, zero-config port forwarding, and 75 ms startup. Free and open source.">
 <link rel="canonical" href="https://screenisland.com/shoe/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -22,7 +22,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Shoe",
-  "description": "A fast, native macOS persistent terminal emulator and multiplexer built on foot's terminal core.",
+  "description": "A fast, native macOS persistent terminal emulator and multiplexer.",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS 14 or later",
   "url": "https://screenisland.com/shoe/",
@@ -1168,8 +1168,8 @@ code, pre, kbd { font-family: var(--mono); }
   <p class="hero-meta">Universal binary (Apple silicon &amp; Intel) · Signed &amp; notarized · MIT license · <a href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">View on GitHub</a></p>
 
   <figure class="hero-shot">
-    <img src="splits.webp" srcset="splits-small.webp 1262w, splits.webp 2524w" sizes="(min-width: 1240px) 1240px, 96vw" width="2524" height="1468" alt="Shoe running on macOS with three native splits showing Helix, GitUI, and a file listing.">
-    <figcaption>Native splits, zero-copy rendering, and full 24-bit color — built on foot's terminal core.</figcaption>
+    <img src="splits.webp" srcset="splits-small.webp 1262w, splits.webp 1344w" sizes="(min-width: 1240px) 1240px, 96vw" width="1344" height="848" alt="Shoe running on macOS with three native splits showing Helix, GitUI, and the Shoe banner.">
+    <figcaption>Native splits, zero-copy rendering, and full 24-bit color — written in C and Objective-C.</figcaption>
   </figure>
 </header>
 
@@ -1180,7 +1180,6 @@ code, pre, kbd { font-family: var(--mono); }
         <button class="stage-tab" type="button" role="tab" aria-selected="true" data-tab="local">Local Sessions</button>
         <button class="stage-tab" type="button" role="tab" aria-selected="false" data-tab="remote">SSH Remotes</button>
         <button class="stage-tab" type="button" role="tab" aria-selected="false" data-tab="ports">Port Forwarding</button>
-        <button class="stage-tab" type="button" role="tab" aria-selected="false" data-tab="film">40s Video</button>
       </div>
 
       <!-- TAB 1: LOCAL SESSIONS -->
@@ -1256,12 +1255,6 @@ code, pre, kbd { font-family: var(--mono); }
           <p class="demo-caption" id="ports-note" role="status">Click any localhost URL on a remote host — no manual ssh -L needed.</p>
         </div>
       </div>
-
-      <!-- TAB 4: 40S VIDEO -->
-      <div class="stage-pane stage-video" id="pane-film" hidden>
-        <video id="film" src="demo.mp4" poster="demo.webp" width="1920" height="1080" controls muted loop playsinline preload="none" aria-label="40-second recording of splits, command palette, and remote port forwarding"></video>
-        <p>40 seconds, unedited: animated splits, command palette, and forwarding a server's web and database ports to your Mac.</p>
-      </div>
     </div>
   </div>
 
@@ -1271,7 +1264,7 @@ code, pre, kbd { font-family: var(--mono); }
       <h2>Everything tmux does, built into a real Mac app.</h2>
       <div class="info-copy">
         <p>Most Mac terminals either burn memory while sitting idle or kill every running job the second you quit or reboot. Reaching for tmux fixes persistence, but forces you to trade native scrolling, tabs, splits, and copy-paste for nested keybindings.</p>
-        <p>Shoe pairs <a href="https://codeberg.org/dnkl/foot" target="_blank" rel="noopener">foot</a>'s fast C terminal core with a native macOS layer and <code>shoed</code>, a tiny background session daemon. Close Shoe, install an update, or reboot your Mac — your windows, splits, scrollback, and remote SSH sessions come right back.</p>
+        <p>Shoe combines a native AppKit, Core Animation, and CoreText layer with <code>shoed</code>, a tiny background session daemon. Close Shoe, install an update, or reboot your Mac — your windows, splits, scrollback, and remote SSH sessions come right back.</p>
         <p>On remote servers, Shoe installs a single static <code>shoed</code> binary into <code>~/.local/bin</code> with no sudo required, automatically forwards <code>localhost</code> ports on demand, and lets you drop local files straight into remote shells.</p>
       </div>
 
@@ -1356,7 +1349,7 @@ code, pre, kbd { font-family: var(--mono); }
       <div class="bench-note">
         <h3>Honest throughput numbers</h3>
         <p>GPU terminals win on raw text throughput — Ghostty is the fastest at dumping large logs. Shoe stays ahead of kitty when scrolling and beats both on startup latency, memory footprint, and battery impact.</p>
-        <p class="bench-foot">Measured on an M1 Max Mac Studio (32 GB, macOS 27.0.1, 144 Hz display, Menlo 14) on Shoe's foot 1.28.0 baseline vs. kitty 0.49.2 and Ghostty 1.3.2. <a href="https://github.com/gobijan/shoe/blob/main/macos/bench/results.md" target="_blank" rel="noopener">Full results</a> and <a href="https://github.com/gobijan/shoe/blob/main/macos/bench/README.md" target="_blank" rel="noopener">methodology</a>; run <code>make bench</code> to test on your own Mac.</p>
+        <p class="bench-foot">Measured on an M1 Max Mac Studio (32 GB, macOS 27.0.1, 144 Hz display, Menlo 14) against kitty 0.49.2 and Ghostty 1.3.2. <a href="https://github.com/gobijan/shoe/blob/main/macos/bench/results.md" target="_blank" rel="noopener">Full results</a> and <a href="https://github.com/gobijan/shoe/blob/main/macos/bench/README.md" target="_blank" rel="noopener">methodology</a>; run <code>make bench</code> to test on your own Mac.</p>
       </div>
       <div class="table-wrap">
         <table class="num-table">
@@ -1440,15 +1433,15 @@ code, pre, kbd { font-family: var(--mono); }
       <div class="spec-col">
         <p class="label">Architecture</p>
         <h3>Native macOS stack, zero bloat.</h3>
-        <p>Written in C and Objective-C with no Electron, no X11/Wayland shim, and no external runtime. Upstream foot is merged weekly.</p>
+        <p>Written in C and Objective-C with no Electron, no X11/Wayland shim, and no external runtime.</p>
         <dl class="spec-list">
-          <div class="spec-row"><dt>Terminal core</dt><dd>Upstream foot (VT parser, grid, sixel, search, URL mode)</dd></div>
           <div class="spec-row"><dt>Windows &amp; UI</dt><dd>AppKit, native tabs, VoiceOver, Secure Keyboard Entry</dd></div>
           <div class="spec-row"><dt>Rendering</dt><dd>CPU pixman + zero-copy IOSurface / CALayer</dd></div>
           <div class="spec-row"><dt>Frame pacing</dt><dd>CADisplayLink (paused when idle or hidden)</dd></div>
           <div class="spec-row"><dt>Event loop</dt><dd>kqueue integrated directly with NSRunLoop</dd></div>
           <div class="spec-row"><dt>Text &amp; fonts</dt><dd>CoreText + automatic Nerd Font fallback</dd></div>
           <div class="spec-row"><dt>Sessions</dt><dd><code>shoed</code> in plain C (macOS + static Linux x86_64/arm64)</dd></div>
+          <div class="spec-row"><dt>Terminal engine</dt><dd>Built on <a href="https://codeberg.org/dnkl/foot" target="_blank" rel="noopener">foot</a>'s C VT parser, grid, sixel &amp; search core</dd></div>
           <div class="spec-row"><dt>Updates</dt><dd>Built-in Sparkle auto-updates &amp; Homebrew cask</dd></div>
         </dl>
       </div>
