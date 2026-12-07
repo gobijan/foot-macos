@@ -229,10 +229,14 @@ print(f'''<?xml version="1.0" encoding="utf-8"?>
     <item>
       <title>Shoe {version}</title>
       <pubDate>{email.utils.formatdate(usegmt=True)}</pubDate>
+      <link>https://screenisland.com/shoe/</link>
       <sparkle:version>{build}</sparkle:version>
       <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>{min_system}</sparkle:minimumSystemVersion>
       <sparkle:fullReleaseNotesLink>https://github.com/{repo}/releases/tag/{version}</sparkle:fullReleaseNotesLink>
+      <sparkle:informationalUpdate>
+        <sparkle:belowVersion>7139</sparkle:belowVersion>
+      </sparkle:informationalUpdate>
       <description><![CDATA[{''.join(notes)}]]></description>
       <enclosure url="{url}" {signature} type="application/octet-stream"/>
     </item>
