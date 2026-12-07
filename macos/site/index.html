@@ -158,14 +158,21 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   font-weight: 600;
   letter-spacing: -0.01em;
+  cursor: pointer;
 }
 .nav-brand img {
   width: 26px;
   height: 26px;
   border-radius: 6px;
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.nav-brand:hover img { transform: translateY(-1px) scale(1.06); }
+.nav-brand:active img { transform: scale(0.96); }
 .nav-right {
   display: flex;
   align-items: center;
@@ -1367,10 +1374,10 @@ kbd {
 <body id="top">
 
 <nav class="nav" aria-label="Primary">
-  <a class="nav-brand" href="#top">
+  <button class="nav-brand" type="button" id="nav-quake" title="Open Quake terminal (`)" aria-label="Shoe: open Quake terminal">
     <img src="favicon.svg" width="26" height="26" alt="">
     <span>Shoe</span>
-  </a>
+  </button>
   <div class="nav-right">
     <span class="nav-meta" id="nav-meta">Last update: 12/7/26</span>
     <a class="nav-link nav-hide-sm" href="#performance">Benchmarks</a>
@@ -2073,12 +2080,19 @@ kbd {
     };
     const cmds = {
       help() {
+        print('shoe      about Shoe 1.0.0');
         print('install   show Homebrew install command');
         print('bench     compare Shoe against kitty and Ghostty');
         print('theme     preview a theme (e.g. theme nord, theme default)');
         print('quake     show shoe.ini options for the quake terminal');
         print('clear     clear output');
         print('exit      close (or press Esc)');
+      },
+      shoe() {
+        print('Shoe 1.0.0: The persistent terminal for Mac', 'r3');
+        print('Stack:   AppKit · Core Animation · CoreText · pixman · shoed');
+        print('Speed:   75 ms startup · 31 MiB idle · 0.04% idle CPU');
+        print('License: MIT (github.com/gobijan/shoe)', 'b0');
       },
       install() {
         print('brew install --cask gobijan/tap/shoe', 'r2');
@@ -2149,6 +2163,8 @@ kbd {
       else if (!getSelection().toString()) input.focus();
     });
     btn.addEventListener('click', toggleQuake);
+    const navQuake = $('#nav-quake');
+    if (navQuake) navQuake.addEventListener('click', toggleQuake);
     showQuake = toggleQuake;
     document.addEventListener('keydown', (e) => {
       if (e.code !== 'Backquote' && e.code !== 'IntlBackslash') return;
