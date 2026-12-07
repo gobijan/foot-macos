@@ -145,11 +145,12 @@ echo "  Shoe $suggested (upstream foot ${upstream:-?}); the previous release: ${
 while true; do
     read -r -p "  Version [$suggested]: " version || fail "aborted"
     version=${version:-$suggested}
+    tag="v$version"
     if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
         echo "  The version must look like $suggested"
-    elif git rev-parse -q --verify "refs/tags/$version" >/dev/null ||
-         gh release view "$version" -R "$REPO" >/dev/null 2>&1; then
-        echo "  $version exists"
+    elif git rev-parse -q --verify "refs/tags/$tag" >/dev/null ||
+         gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
+        echo "  $tag exists"
     else
         break
     fi
@@ -181,10 +182,10 @@ echo "  Shoe $version, from $(git log -1 --format='%h %s')"
 echo "  Installed copies update to it (Sparkle, Homebrew)."
 ask "Publish it?" n || { echo "Nothing was published."; exit 0; }
 
-echo "==> Tagging $version"
-git tag -a "$version" -m "Shoe $version"
+echo "==> Tagging $tag"
+git tag -a "$tag" -m "Shoe $version"
 tag_pushed=no
-trap '[[ $tag_pushed == yes ]] || git tag -d "$version" >/dev/null' EXIT
+trap '[[ $tag_pushed == yes ]] || git tag -d "$tag" >/dev/null' EXIT
 
 # shoe --version includes the tag (git describe)
 ./macos/dist.sh "$version"
@@ -197,12 +198,12 @@ signature=$("$sparkle/bin/sign_update" --account "$SPARKLE_ACCOUNT" "$zip") ||
 
 echo "==> Appcast"
 plist=$dist/Shoe.app/Contents/Info.plist
-python3 -I - "$version" "$(plutil -extract CFBundleVersion raw -o - "$plist")" \
+python3 -I - "$version" "$tag" "$(plutil -extract CFBundleVersion raw -o - "$plist")" \
     "$(plutil -extract LSMinimumSystemVersion raw -o - "$plist")" "$signature" \
     "$notes" "$REPO" > "$dist/appcast.xml" <<'EOF'
 import email.utils, html, re, sys
 
-version, build, min_system, signature, notes_file, repo = sys.argv[1:]
+version, tag, build, min_system, signature, notes_file, repo = sys.argv[1:]
 
 # The release notes, as simple HTML: list items and paragraphs
 notes, items = [], []
@@ -221,7 +222,7 @@ for line in open(notes_file, encoding='utf-8').read().splitlines():
 if items:
     notes.append('<ul>' + ''.join(items) + '</ul>')
 
-url = f'https://github.com/{repo}/releases/download/{version}/Shoe-{version}.zip'
+url = f'https://github.com/{repo}/releases/download/{tag}/Shoe-{version}.zip'
 print(f'''<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
@@ -233,7 +234,7 @@ print(f'''<?xml version="1.0" encoding="utf-8"?>
       <sparkle:version>{build}</sparkle:version>
       <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>{min_system}</sparkle:minimumSystemVersion>
-      <sparkle:fullReleaseNotesLink>https://github.com/{repo}/releases/tag/{version}</sparkle:fullReleaseNotesLink>
+      <sparkle:fullReleaseNotesLink>https://github.com/{repo}/releases/tag/{tag}</sparkle:fullReleaseNotesLink>
       <sparkle:informationalUpdate>
         <sparkle:belowVersion>7139</sparkle:belowVersion>
       </sparkle:informationalUpdate>
@@ -245,9 +246,9 @@ print(f'''<?xml version="1.0" encoding="utf-8"?>
 EOF
 
 echo "==> GitHub release"
-git push -q origin "refs/tags/$version"
+git push -q origin "refs/tags/$tag"
 tag_pushed=yes
-gh release create "$version" "$zip" "$dist/appcast.xml" -R "$REPO" \
+gh release create "$tag" "$zip" "$dist/appcast.xml" -R "$REPO" \
     --verify-tag --title "Shoe $version" --notes-file "$notes"
 
 echo "==> Homebrew cask"
@@ -268,10 +269,10 @@ else
 fi
 mkdir -p "$tap/Casks"
 sha256=$(shasum -a 256 "$zip" | cut -d' ' -f1)
-sed -e "s/@version@/$version/" -e "s/@sha256@/$sha256/" -e "s|@repo@|$REPO|g" macos/homebrew/shoe.rb.in > "$tap/Casks/shoe.rb"
+sed -e "s/@version@/$version/" -e "s/@tag@/$tag/" -e "s/@sha256@/$sha256/" -e "s|@repo@|$REPO|g" macos/homebrew/shoe.rb.in > "$tap/Casks/shoe.rb"
 git -C "$tap" add Casks/shoe.rb
 git -C "$tap" commit -q -m "Shoe $version"
 git -C "$tap" push -q -u origin main
 rm "$notes"
 
-echo "==> Published: https://github.com/$REPO/releases/tag/$version"
+echo "==> Published: https://github.com/$REPO/releases/tag/$tag"

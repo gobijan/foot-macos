@@ -3,7 +3,7 @@ cask "shoe" do
   version "@version@"
   sha256 "@sha256@"
 
-  url "https://github.com/@repo@/releases/download/#{version}/Shoe-#{version}.zip"
+  url "https://github.com/@repo@/releases/download/@tag@/Shoe-#{version}.zip"
   name "Shoe"
   desc "Fast, persistent terminal emulator and multiplexer for macOS, built on foot"
   homepage "https://github.com/@repo@"

@@ -7,8 +7,8 @@ made on a Mac, with `make publish`; the signing keys stay in its
 keychain.
 
 Versions are independent semver (`<major>.<minor>.<patch>`, e.g.
-`0.1.0`), defined as `shoe_version` in `macos/meson.build`; the git tag
-is the version.
+`1.0.0`), defined as `shoe_version` in `macos/meson.build`; the git tag
+is `v<version>` (so it doesn't collide with upstream foot's bare tags).
 
 ## Once
 
