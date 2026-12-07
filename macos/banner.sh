@@ -1,10 +1,10 @@
 #!/bin/sh
-# Draws foot's application icon in the terminal, two pixels per character
-# cell, and beside it foot's default color palette (regular colors above,
+# Draws Shoe's application icon in the terminal, two pixels per character
+# cell, and beside it Shoe's default color palette (regular colors above,
 # bright colors below). The arguments are lines of text (printf %b escapes
 # allowed) set above the palette.
 #
-#   macos/banner.sh 'foot 1.28.0' 'The fast, lightweight terminal emulator'
+#   macos/banner.sh 'Shoe 0.1.0' 'Persistent terminal and multiplexer for macOS'
 if [ ! -t 1 ] || [ -n "${NO_COLOR:-}" ] || [ "${TERM:-}" = dumb ]; then
   for line in "$@"; do printf '  %b\n' "$line"; done
   exit 0
@@ -12,40 +12,40 @@ fi
 case "${COLORTERM:-}" in truecolor | 24bit) truecolor=1 ;; *) truecolor=0 ;; esac
 
 {
-  # Palette: the icon's colors (macos/icon/foot.svg); '#' is the
+  # Palette: the icon's colors (macos/icon/shoe.svg); '#' is the
   # background, a gradient from top to bottom.
   cat <<'EOF'
 # 3a3a3a 1e1e1e
 w fbf1c7
 COLORS
-242424 616161
-f62b5a ff4d51
-47b413 35d450
-e3c401 e9e836
-24acd4 5dc5f8
-f2affd feabf2
-13c299 24dfc4
-e6e6e6 ffffff
+111111 6c6c6c
+f7768e f7768e
+9ece6a 8bc34a
+e0af68 ff9e64
+7aa2f7 7aa2f7
+bb9af7 9d7cd8
+1abc9c 3a95ab
+c8c8c8 e1e1e1
 MAP
 ...####################...
 .########################.
 .########################.
 ##########################
-#####ww###################
-#####ww#w#################
-##########w###############
-####wwwww##w##############
-####wwwwwww#w#############
-####wwwwwwww##############
-#####wwwwwww##############
-######wwwwww##############
-#######wwww###############
-######wwwww###############
-######wwww################
-####wwwwww################
-####wwwww#####wwwwwww#####
-####wwww######wwwwwww#####
-#####ww###################
+##########################
+##########################
+######ww####www###########
+#####wwww##wwwww##########
+#####wwwwwwww#www#########
+#####wwwwwww#ww#ww########
+####wwwwwwwwww#ww#ww######
+####wwwwwwwwwwww#wwwww####
+####wwwwwwwwwwwwwwwwwww###
+####wwwwwwwwwwwwwwwwwwww##
+#####wwwwwwwwwwwwwwwwww###
+##########################
+####wwwwwwwwwwwwwwwwwwww##
+####wwwwwwwwwwwwwwwwwwww##
+##########################
 .########################.
 .########################.
 ...####################...
