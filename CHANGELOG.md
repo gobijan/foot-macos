@@ -101,6 +101,10 @@
   original instance ([#1622][1622]).
 * High CPU usage after an escape sequence forced a refresh of the
   margins ([#2511][2511]).
+* Crash when processing a kitty notification query with a very long
+  notification ID.
+* Clicking a mouse button breaks `hide-when-typing` ([#2515][2515],
+  [#2520][2502]).
 
 [2432]: https://codeberg.org/dnkl/foot/pulls/2432
 [2467]: https://codeberg.org/dnkl/foot/issues/2467
@@ -110,6 +114,8 @@
 [2493]: https://codeberg.org/dnkl/foot/issues/2493
 [1622]: https://codeberg.org/dnkl/foot/issues/1622
 [2511]: https://codeberg.org/dnkl/foot/issues/2511
+[2515]: https://codeberg.org/dnkl/foot/issues/2515
+[2520]: https://codeberg.org/dnkl/foot/issues/2520
 
 
 ### Security

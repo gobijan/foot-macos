@@ -2503,7 +2503,6 @@ input_pointer_button(struct seat *seat, uint32_t serial, int button,
     if (unlikely(term == NULL))
         return;
 
-    seat->pointer.serial = serial;
     seat->pointer.hidden = false;
 
     enum term_surface surf_kind = TERM_SURF_NONE;
