@@ -34,10 +34,19 @@ jobs:
       # Generates the site's files; not one of them
       - run: rm macos/site/make-assets.py
 
-      # Keep the nav's "Last update" date in sync with the latest commit/release
-      - run: |
-          d=$(LC_ALL=C date -u -d "$(git log -1 --format=%cI)" +"%-m/%-d/%y")
+      # Keep the nav's "Last update" date and version in sync with the latest
+      # commit/release. (Requires the github-pages environment to allow `v*`
+      # tags in addition to `main`.)
+      - env:
+          RELEASE_DATE: ${{ github.event.release.published_at }}
+        run: |
+          ts=${RELEASE_DATE:-$(git log -1 --format=%cI)}
+          d=$(LC_ALL=C date -u -d "$ts" +"%-m/%-d/%y")
           sed -i "s|id=\"nav-meta\">Last update: [^<]*<|id=\"nav-meta\">Last update: $d<|" macos/site/index.html
+          v=$(sed -n "s/^shoe_version = '\([^']*\)'$/\1/p" macos/meson.build)
+          if [ -n "$v" ]; then
+            sed -i -E "s|Shoe [0-9]+\.[0-9]+\.[0-9]+|Shoe $v|g" macos/site/index.html
+          fi
 
       - uses: actions/upload-pages-artifact@v3
         with:
