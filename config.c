@@ -3825,7 +3825,7 @@ config_load(struct config *conf, const char *conf_path,
         .conf_path = (conf_path ? xstrdup(conf_path) : NULL),
         .term = xstrdup(FOOT_DEFAULT_TERM),
         .shell = get_shell(),
-        .title = xstrdup("foot"),
+        .title = xstrdup("Shoe"),
         .app_id = (as_server ? xstrdup("footclient") : xstrdup("foot")),
 
         .macos = {
