@@ -26,6 +26,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Shoe",
+  "softwareVersion": "1.0.1",
   "description": "A fast, native macOS persistent terminal emulator and multiplexer.",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS 14 or later",
@@ -1379,7 +1380,7 @@ kbd {
     <span>Shoe</span>
   </button>
   <div class="nav-right">
-    <span class="nav-meta" id="nav-meta">Last update: 12/7/26</span>
+    <span class="nav-meta" id="nav-meta">Last update: 12/8/26</span>
     <a class="nav-link nav-hide-sm" href="#performance">Benchmarks</a>
     <a class="nav-link nav-hide-sm" href="#playground">CLI</a>
     <a class="nav-link" href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">GitHub</a>
@@ -1404,7 +1405,7 @@ kbd {
       <span class="brew-tag" data-copy-label>Copy</span>
     </button>
   </div>
-  <p class="hero-meta">macOS 14+ · Apple silicon &amp; Intel · Signed &amp; notarized · MIT license · <a href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">View on GitHub</a></p>
+  <p class="hero-meta"><a href="https://github.com/gobijan/shoe/releases/latest" id="hero-version" target="_blank" rel="noopener">v1.0.1</a> · macOS 14+ · Apple silicon &amp; Intel · Signed &amp; notarized · MIT license</p>
 
   <figure class="hero-shot" id="demo">
     <div class="hero-video-frame" id="hero-video-frame">
@@ -2080,7 +2081,7 @@ kbd {
     };
     const cmds = {
       help() {
-        print('shoe      about Shoe 1.0.0');
+        print('shoe      about Shoe 1.0.1');
         print('install   show Homebrew install command');
         print('bench     compare Shoe against kitty and Ghostty');
         print('theme     preview a theme (e.g. theme nord, theme default)');
@@ -2089,7 +2090,7 @@ kbd {
         print('exit      close (or press Esc)');
       },
       shoe() {
-        print('Shoe 1.0.0: The persistent terminal for Mac', 'r3');
+        print('Shoe 1.0.1: The persistent terminal for Mac', 'r3');
         print('Stack:   AppKit · Core Animation · CoreText · pixman · shoed');
         print('Speed:   75 ms startup · 31 MiB idle · 0.04% idle CPU');
         print('License: MIT (github.com/gobijan/shoe)', 'b0');
@@ -2136,7 +2137,7 @@ kbd {
     function toggleQuake() {
       if (quake.open) return hide();
       if (!out.childNodes.length) {
-        print('Shoe Quake Terminal. Press Option+` anywhere on macOS.');
+        print('Shoe 1.0.1 · Quake Terminal. Press Option+` anywhere on macOS.');
         print('Type help for commands, or press Esc to close.', 'b0');
       }
       quake.showModal();
