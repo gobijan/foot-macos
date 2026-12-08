@@ -610,9 +610,13 @@ window_configure(struct wl_window *win, NSWindow *tab_parent, bool split)
             front = window;
     }
 
-    if (!win->keep_focus || front == nil || front == nswindow)
+    if (!win->keep_focus || front == nil || front == nswindow) {
         [nswindow makeKeyAndOrderFront:nil];
-    else if (tab_parent == nil)
+        if (win->activate && !NSApp.isActive) {
+            [NSApp activateIgnoringOtherApps:YES];
+            [nswindow makeKeyAndOrderFront:nil];
+        }
+    } else if (tab_parent == nil)
         [nswindow orderWindow:NSWindowBelow relativeTo:front.windowNumber];
     nswindow.tabbingMode = tabbing;
 
@@ -636,6 +640,7 @@ wayl_win_init(struct terminal *term, const char *token)
     win->wm_capabilities.maximize = true;
     win->wm_capabilities.minimize = true;
     win->keep_focus = app_new_keeps_focus();
+    win->activate = app_new_activates();
 
     /* The real size is chosen in the initial configure */
     const NSRect rect = NSMakeRect(0, 0, 640, 400);

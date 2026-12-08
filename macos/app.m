@@ -72,6 +72,7 @@ static struct {
     struct wl_window *split_parent;
     enum split_dir split_dir;
     bool keep_focus;       /* app_keep_focus() */
+    bool activate_next;    /* app_new_activates() */
 
     bool (*run_script)(void *data, const char *path);
     void *run_script_data;
@@ -522,6 +523,12 @@ bool
 app_new_keeps_focus(void)
 {
     return app.keep_focus;
+}
+
+bool
+app_new_activates(void)
+{
+    return app.activate_next;
 }
 
 struct terminal *
@@ -1459,6 +1466,20 @@ fill_hosts_menu(NSMenu *menu, bool tab)
                             @"", 0)];
 }
 
+static bool
+has_regular_window(void)
+{
+    if (app.wayl == NULL)
+        return false;
+
+    tll_foreach(app.wayl->terms, it) {
+        const struct wl_window *win = it->item->window;
+        if (win != NULL && win->nswindow != NULL && !win->quake)
+            return true;
+    }
+    return false;
+}
+
 @implementation FootAppDelegate
 
 /* In the working directory of the window it's opened from (and on its machine) */
@@ -1607,10 +1628,12 @@ app_remove_footd(NSString *host)
     }
 }
 
-/* The Dock's menu isn't a window's: in the home directory */
+/* The Dock's menu isn't a window's: in the home directory, and brought to front */
 - (void)newHomeWindow:(id)sender
 {
+    app.activate_next = true;
     new_window(NULL);
+    app.activate_next = false;
 }
 
 - (void)toggleQuakeTerminal:(id)sender
@@ -1741,7 +1764,7 @@ app_remove_footd(NSString *host)
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)visible
 {
-    if (!visible && tll_length(app.wayl->terms) == 0)
+    if (!has_regular_window())
         new_window(NULL);
     return YES;
 }

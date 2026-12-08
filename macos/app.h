@@ -231,6 +231,7 @@ NSWindow *app_new_tab_parent(void);
  */
 void app_keep_focus(bool keep);
 bool app_new_keeps_focus(void);
+bool app_new_activates(void);
 
 /*
  * A new terminal, in 'cwd' (NULL: the home directory): in a window of

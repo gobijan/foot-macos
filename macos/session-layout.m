@@ -495,6 +495,9 @@ session_layout_restore(struct fdm *fdm)
         [available removeObject:quake];
     }
 
+    if (available.count == 0)
+        return false;
+
 
     /*
      * Windows, and tab groups, back to front (the front one is opened

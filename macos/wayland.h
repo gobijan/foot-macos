@@ -333,6 +333,9 @@ struct wl_window {
     /* Shown without taking the focus (app_keep_focus(), when it was created) */
     bool keep_focus;
 
+    /* Brings the application to the front when shown (Dock menu's New Window) */
+    bool activate;
+
     /* For Notification Center (macos/notifications.m): whose a notification is; 0: none yet */
     uint64_t notify_key;
 
